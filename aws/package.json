@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test --test-concurrency=1",
-    "build": "esbuild handler.mjs --bundle --minify --platform=node --target=node22 --format=cjs --external:pg-native --outfile=dist/index.js"
+    "build": "esbuild handler.mjs --bundle --minify --platform=node --target=node22 --format=cjs --external:pg-native --outfile=dist/index.cjs"
   },
   "dependencies": {
     "pg": "^8.23.1"
