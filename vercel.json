@@ -1,4 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["lhr1"]
+  "regions": ["lhr1"],
+  "functions": {
+    "app/api/runs/[[]id[]]/events/route.ts": { "supportsCancellation": true }
+  }
 }

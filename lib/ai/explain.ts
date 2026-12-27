@@ -1,0 +1,127 @@
+import { isStepCount, Output, tool, ToolLoopAgent, type LanguageModel } from "ai";
+import { z } from "zod";
+import type { Changes } from "../data-api";
+import { detectorFacts } from "./detect";
+import { explainerPrompt } from "./explainer-prompt";
+import { costOf, gatewayOptions, models } from "./models";
+
+const explanationSchema = z.object({
+  explanation: z.string(),
+  proposal: z.object({
+    contactsToRestore: z.number().int(),
+    accountsToRestore: z.number().int(),
+    peopleWhoStayErased: z.number().int(),
+  }),
+  correctedQuery: z.string(),
+});
+
+export type Explanation = {
+  text: string;
+  correctedQuery: string | null;
+  by: "ai" | "code";
+  model: string;
+  costUsd: number;
+};
+
+export function restoreCounts(changes: Changes) {
+  return {
+    contacts: changes.restorable.filter((r) => r.object === "Contact").length,
+    accounts: changes.restorable.filter((r) => r.object === "Account").length,
+    stayErased: changes.erasureRequests.length,
+  };
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// Used when the AI can't answer, or when its numbers don't match the data.
+export function plainExplanation(changes: Changes): string {
+  const { contacts, accounts, stayErased } = restoreCounts(changes);
+  if (contacts + accounts === 0) {
+    return `Yesterday's job was meant to erase ${plural(stayErased, "person", "people")}. Nothing else looks damaged, so there is nothing to restore.`;
+  }
+  const extra = [contacts && plural(contacts, "other contact"), accounts && `the details of ${plural(accounts, "company", "companies")}`]
+    .filter(Boolean)
+    .join(" and ");
+  return `Yesterday's job was meant to erase ${plural(stayErased, "person", "people")}. It also wiped ${extra}. You can restore them to yesterday's values. The ${stayErased} who asked will stay erased.`;
+}
+
+// Decision: the agent can look but not touch. It has two read-only tools and no
+// way to restore, so a wrong answer can mislead a person but never change data.
+export async function explain(
+  changes: Changes,
+  onText: (textSoFar: string) => Promise<void> | void,
+  model: LanguageModel = models.explainer.primary,
+): Promise<Explanation> {
+  const counts = restoreCounts(changes);
+  try {
+    const agent = new ToolLoopAgent({
+      model,
+      instructions: explainerPrompt,
+      tools: {
+        getChanges: tool({
+          description: "What the job was asked to do, the query it used, what it changed, and what can be restored for each company.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            const companies = new Map<string, { contactsToRestore: number; companyDetailsToRestore: boolean }>();
+            for (const r of changes.restorable) {
+              const c = companies.get(r.accountId) ?? { contactsToRestore: 0, companyDetailsToRestore: false };
+              if (r.object === "Contact") c.contactsToRestore += 1;
+              else c.companyDetailsToRestore = true;
+              companies.set(r.accountId, c);
+            }
+            return {
+              ...detectorFacts(changes),
+              canBeRestored: { contacts: counts.contacts, accounts: counts.accounts, byCompany: [...companies.values()] },
+            };
+          },
+        }),
+        getErasureRequests: tool({
+          description: "How many people asked to be erased. They must stay erased.",
+          inputSchema: z.object({}),
+          execute: async () => ({ peopleWhoAsked: counts.stayErased }),
+        }),
+      },
+      output: Output.object({ schema: explanationSchema }),
+      stopWhen: isStepCount(5),
+      providerOptions: {
+        ...gatewayOptions(models.explainer.fallbacks, "explainer"),
+        openai: { reasoningEffort: "low" },
+      },
+    });
+
+    const result = await agent.stream({ prompt: "Explain what happened to tonight's data.", timeout: 60_000 });
+    let shown = "";
+    for await (const partial of result.partialOutputStream) {
+      const text = partial.explanation ?? "";
+      // Send a few words at a time, not every letter.
+      if (text.length - shown.length > 24) {
+        shown = text;
+        await onText(text);
+      }
+    }
+
+    const answer = await result.output;
+    const { proposal } = answer;
+    const correct =
+      proposal.contactsToRestore === counts.contacts &&
+      proposal.accountsToRestore === counts.accounts &&
+      proposal.peopleWhoStayErased === counts.stayErased;
+    const steps = await result.steps;
+    const costUsd = steps.reduce((sum, s) => sum + costOf(s.providerMetadata), 0);
+    // Decision: the numbers are checked in code before anyone acts on them.
+    if (!correct) {
+      console.error("explanation numbers don't match the data");
+      return { text: plainExplanation(changes), correctedQuery: null, by: "code", model: "none", costUsd };
+    }
+    return {
+      text: answer.explanation,
+      correctedQuery: answer.correctedQuery,
+      by: "ai",
+      model: (await result.response).modelId,
+      costUsd,
+    };
+  } catch (error) {
+    console.error("explanation failed", error instanceof Error ? error.name : "unknown");
+    return { text: plainExplanation(changes), correctedQuery: null, by: "code", model: "none", costUsd: 0 };
+  }
+}

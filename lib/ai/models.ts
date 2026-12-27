@@ -1,9 +1,11 @@
 // Which model does which job. Every call goes through AI Gateway, so changing
 // a model or its fallback is a one-line edit here, with no provider code.
+// All of these work on the Gateway's free credit.
 export const models = {
   // Runs on every extract, so it must be fast and cheap.
-  // The primary works on the Gateway's free credit; the fallback needs paid credit.
-  detector: { primary: "openai/gpt-5.4-nano", fallbacks: ["anthropic/claude-haiku-5.5"] },
+  detector: { primary: "openai/gpt-5.4-nano", fallbacks: ["google/gemini-2.5-flash-lite"] },
+  // Runs only when an extract is held, so it can be stronger and slower.
+  explainer: { primary: "openai/gpt-5-mini", fallbacks: ["google/gemini-2.5-flash-lite"] },
 };
 
 // Fallbacks use a different provider, so one provider's outage doesn't stop the check.
@@ -16,3 +18,8 @@ export const gatewayOptions = (fallbacks: string[], tag: string) => ({
     disallowPromptTraining: true,
   },
 });
+
+export function costOf(metadata: Record<string, Record<string, unknown>> | undefined) {
+  const cost = Number(metadata?.gateway?.cost ?? 0);
+  return Number.isFinite(cost) ? cost : 0;
+}

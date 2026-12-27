@@ -32,6 +32,16 @@ export type Changes = {
   restorable: { object: "Contact" | "Account"; id: string; accountId: string }[];
 };
 
+type ContactValues = { firstName: string | null; lastName: string; email: string | null; phone: string | null };
+type AccountValues = { phone: string | null; billingStreet: string | null };
+
+// Personal data. For the signed-in person's screen, never for the AI.
+export type Records = {
+  contacts: { id: string; accountId: string; openDealValue: number; restored: boolean; before: ContactValues; salesforce: ContactValues }[];
+  accounts: { id: string; name: string; restored: boolean; before: AccountValues; salesforce: AccountValues }[];
+  stayingErased: { id: string; accountName: string }[];
+};
+
 export type Verdict = NonNullable<Run["verdict"]>;
 
 export class DataApiError extends Error {
@@ -55,6 +65,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const getChanges = () => call<Changes>("/changes");
+export const getRecords = () => call<Records & { run: Run }>("/records");
 export const recordVerdict = (input: { runId: string; verdict: Verdict; reason: string; aiCostUsd: number }) =>
   call<{ run: Run }>("/verdict", input);
 export const restoreRecords = (input: { runId: string; recordIds: string[]; approvedBy: string }) =>

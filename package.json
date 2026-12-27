@@ -7,14 +7,17 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test lib/**/*.test.ts"
+    "test": "tsx --test 'lib/**/*.test.ts'"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@vercel/functions": "^4.0.8",
     "ai": "^7.1.21",
     "geist": "^1.10.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "workflow": "^5.13.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

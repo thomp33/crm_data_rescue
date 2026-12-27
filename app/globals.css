@@ -1,26 +1,70 @@
 @import "tailwindcss";
+@import "@fontsource-variable/instrument-sans/wdth.css";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --paper: #ffffff;
+  --bench: #edf1f3;
+  --rule: #c9d3d9;
+  --ink: #17242d;
+  --quiet: #51626d;
+  --alarm: #a8321f;
+  --mended: #0b6b57;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --color-paper: var(--paper);
+  --color-bench: var(--bench);
+  --color-rule: var(--rule);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-alarm: var(--alarm);
+  --color-mended: var(--mended);
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background: var(--bench);
+  color: var(--ink);
+  font-family: var(--font-sans);
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+:focus-visible {
+  outline: 3px solid var(--mended);
+  outline-offset: 2px;
+}
+
+.display {
+  font-stretch: 84%;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+/* The redaction bar: a wiped value. It draws back when the value is restored. */
+.value {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.value::after {
+  content: "";
+  position: absolute;
+  inset: 0.12em -0.15em;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 700ms cubic-bezier(0.7, 0, 0.2, 1);
+  transition-delay: var(--delay, 0ms);
+}
+.value[data-wiped="true"]::after {
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .value::after {
+    transition: none;
+  }
 }

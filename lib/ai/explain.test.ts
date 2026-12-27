@@ -1,0 +1,53 @@
+// Checks what code does with the AI's answer, without calling one.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { simulateReadableStream } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import type { Changes } from "../data-api";
+import { explain } from "./explain";
+
+const changes = {
+  run: { id: "r1", jobName: "job", jobQuery: "SELECT Id FROM Contact" },
+  erasureRequests: ["003DEMO00000001"],
+  summary: [],
+  restorable: [
+    { object: "Contact", id: "003DEMO00000002", accountId: "001DEMO00000001" },
+    { object: "Account", id: "001DEMO00000001", accountId: "001DEMO00000001" },
+  ],
+} as unknown as Changes;
+
+const usage = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 1, text: 1, reasoning: undefined },
+};
+const answers = (contacts: number) =>
+  new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "text-start", id: "1" },
+          { type: "text-delta", id: "1", delta: JSON.stringify({
+            explanation: "An explanation from the AI.",
+            proposal: { contactsToRestore: contacts, accountsToRestore: 1, peopleWhoStayErased: 1 },
+            correctedQuery: "SELECT Id FROM Contact WHERE Id IN :requested",
+          }) },
+          { type: "text-end", id: "1" },
+          { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage },
+        ],
+      }),
+    }),
+  });
+
+test("shows the AI's explanation when its numbers match the data", async () => {
+  const result = await explain(changes, () => {}, answers(1));
+  assert.equal(result.by, "ai");
+  assert.equal(result.text, "An explanation from the AI.");
+});
+
+test("replaces it when the numbers are wrong, or the AI is down", async () => {
+  const wrong = await explain(changes, () => {}, answers(7));
+  assert.equal(wrong.by, "code");
+  assert.match(wrong.text, /1 other contact and the details of 1 company/);
+  const down = new MockLanguageModelV4({ doStream: async () => { throw new Error("down"); } });
+  assert.equal((await explain(changes, () => {}, down)).by, "code");
+});

@@ -2,7 +2,7 @@ import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Changes, ChangeSummary } from "../data-api";
 import { detectorPrompt } from "./detector-prompt";
-import { gatewayOptions, models } from "./models";
+import { costOf, gatewayOptions, models } from "./models";
 
 export const detectionSchema = z.object({
   intended: z.string().describe("What was meant to change"),
@@ -42,11 +42,10 @@ export async function detect(changes: Changes, model: LanguageModel = models.det
       providerOptions: gatewayOptions(models.detector.fallbacks, "detector"),
       timeout: 30_000,
     });
-    const cost = Number(result.providerMetadata?.gateway?.cost ?? 0);
     return {
       ...result.output,
       model: result.response.modelId,
-      costUsd: Number.isFinite(cost) ? cost : 0,
+      costUsd: costOf(result.providerMetadata),
     };
   } catch (error) {
     // Decision: fail safe. If the AI can't answer, the extract is held for a person.
