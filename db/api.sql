@@ -8,36 +8,37 @@
 -- Run after schema.sql and seed.sql. Safe to run again.
 
 begin;
+set local search_path = rescue;
 
 -- Records damaged by the job: something was wiped, and the person did not ask for it.
 create or replace view restorable_records as
-select distinct c.object, c.record_id, c.account_id
+select distinct c.run_id, c.object, c.record_id, c.account_id
 from extract_changes c
-join runs r on r.job_name = c.changed_by
+join runs r on r.id = c.run_id and r.job_name = c.changed_by
 where c.change_type = 'wiped' and not c.erasure_requested;
 
 -- Makes tonight's extract the good copy. Damaged records nobody has restored
 -- keep their old values, so good data is never overwritten by accepting.
-create or replace function accept_incoming(p_keep text[]) returns void
-language sql as $$
+create or replace function accept_incoming(p_run uuid, p_keep text[]) returns void
+language sql set search_path = rescue as $$
   update current_contacts c
   set (account_id, first_name, last_name, email, phone, job_title, open_deal_value, last_modified_by, last_modified_at)
     = (i.account_id, i.first_name, i.last_name, i.email, i.phone, i.job_title, i.open_deal_value, i.last_modified_by, i.last_modified_at)
   from incoming_contacts i
-  where i.id = c.id and c.id <> all (p_keep);
+  where c.run_id = p_run and i.run_id = p_run and i.id = c.id and c.id <> all (p_keep);
 
   update current_accounts a
   set (name, phone, billing_street, last_modified_by, last_modified_at)
     = (i.name, i.phone, i.billing_street, i.last_modified_by, i.last_modified_at)
   from incoming_accounts i
-  where i.id = a.id and a.id <> all (p_keep);
+  where a.run_id = p_run and i.run_id = p_run and i.id = a.id and a.id <> all (p_keep);
 $$;
 
 -- Records what the AI decided. Only 'normal' lets the extract through, and even
 -- then the safety net holds it if one job changed more than 25 records.
 create or replace function record_verdict(p_run uuid, p_verdict text, p_reason text, p_cost numeric default 0)
 returns runs
-language plpgsql as $$
+language plpgsql set search_path = rescue as $$
 declare
   v_run     runs;
   v_changed integer;
@@ -52,10 +53,10 @@ begin
   end if;
 
   select count(distinct record_id) into v_changed
-  from extract_changes where changed_by = v_run.job_name;
+  from extract_changes where run_id = p_run and changed_by = v_run.job_name;
 
   if p_verdict = 'normal' and v_changed <= 25 then
-    perform accept_incoming('{}');
+    perform accept_incoming(p_run, '{}');
     v_run.status := 'accepted';
   else
     v_run.status := 'held';
@@ -73,7 +74,7 @@ $$;
 -- All or nothing. Running it again with the same records changes nothing.
 create or replace function restore_records(p_run uuid, p_ids text[], p_by text)
 returns runs
-language plpgsql as $$
+language plpgsql set search_path = rescue as $$
 declare
   v_run runs;
   v_new text[];
@@ -85,14 +86,14 @@ begin
   if v_run.status not in ('held', 'restored') then
     raise exception 'Only a held extract can be restored' using errcode = 'DR409';
   end if;
-  if exists (select 1 from erasure_requests where contact_id = any (p_ids)) then
+  if exists (select 1 from erasure_requests where run_id = p_run and contact_id = any (p_ids)) then
     raise exception 'The list includes someone who asked to be erased' using errcode = 'DR403';
   end if;
 
   select coalesce(array_agg(distinct x), '{}') into v_new
   from unnest(p_ids) as x where x <> all (v_run.restored_ids);
 
-  if exists (select 1 from unnest(v_new) as x where x not in (select record_id from restorable_records)) then
+  if exists (select 1 from unnest(v_new) as x where x not in (select record_id from restorable_records where run_id = p_run)) then
     raise exception 'The list includes a record this job did not damage' using errcode = 'DR422';
   end if;
   if cardinality(v_new) = 0 then
@@ -109,23 +110,23 @@ begin
       job_title  = case when s.job_title = 'REDACTED' or s.job_title is null then c.job_title else s.job_title end,
       last_modified_by = p_by, last_modified_at = now()
   from current_contacts c
-  where c.id = s.id and s.id = any (v_new);
+  where s.run_id = p_run and c.run_id = p_run and c.id = s.id and s.id = any (v_new);
 
   update sf_accounts s
   set phone          = case when s.phone = 'REDACTED' or s.phone is null then a.phone else s.phone end,
       billing_street = case when s.billing_street = 'REDACTED' or s.billing_street is null then a.billing_street else s.billing_street end,
       last_modified_by = p_by, last_modified_at = now()
   from current_accounts a
-  where a.id = s.id and s.id = any (v_new);
+  where s.run_id = p_run and a.run_id = p_run and a.id = s.id and s.id = any (v_new);
 
   -- 2. The database: correct the extract from Salesforce, then accept it.
-  delete from incoming_contacts where id = any (v_new);
-  insert into incoming_contacts select * from sf_contacts where id = any (v_new);
-  delete from incoming_accounts where id = any (v_new);
-  insert into incoming_accounts select * from sf_accounts where id = any (v_new);
+  delete from incoming_contacts where run_id = p_run and id = any (v_new);
+  insert into incoming_contacts select * from sf_contacts where run_id = p_run and id = any (v_new);
+  delete from incoming_accounts where run_id = p_run and id = any (v_new);
+  insert into incoming_accounts select * from sf_accounts where run_id = p_run and id = any (v_new);
 
-  perform accept_incoming(array(
-    select record_id from restorable_records where record_id <> all (v_new)
+  perform accept_incoming(p_run, array(
+    select record_id from restorable_records where run_id = p_run and record_id <> all (v_new)
   ));
 
   update runs

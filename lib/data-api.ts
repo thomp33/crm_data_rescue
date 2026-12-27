@@ -64,10 +64,11 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-export const getChanges = () => call<Changes>("/changes");
-export const getRecords = () => call<Records & { run: Run }>("/records");
+export const getChanges = (runId: string) => call<Changes>(`/changes?run=${encodeURIComponent(runId)}`);
+export const getRecords = (runId: string) => call<Records & { run: Run }>(`/records?run=${encodeURIComponent(runId)}`);
 export const recordVerdict = (input: { runId: string; verdict: Verdict; reason: string; aiCostUsd: number }) =>
   call<{ run: Run }>("/verdict", input);
 export const restoreRecords = (input: { runId: string; recordIds: string[]; approvedBy: string }) =>
   call<{ run: Run }>("/restore", input);
-export const resetDemo = (scenario = "faulty") => call<{ run: Run }>("/reset", { scenario });
+// Starts a new run with its own fresh copy of the demo data.
+export const startRun = (scenario = "faulty") => call<{ run: Run }>("/reset", { scenario });

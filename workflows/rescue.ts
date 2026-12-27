@@ -1,7 +1,7 @@
 import { createHook, FatalError, getWorkflowMetadata, getWritable, sleep } from "workflow";
 import { detect } from "@/lib/ai/detect";
 import { explain, restoreCounts } from "@/lib/ai/explain";
-import { DataApiError, getChanges, recordVerdict, resetDemo, restoreRecords } from "@/lib/data-api";
+import { DataApiError, getChanges, recordVerdict, startRun, restoreRecords } from "@/lib/data-api";
 import type { RunEvent, StepId } from "@/lib/events";
 
 export type Approval = { approvedBy: string };
@@ -62,7 +62,7 @@ async function callApi<T>(request: Promise<T>): Promise<T> {
     return await request;
   } catch (error) {
     if (error instanceof DataApiError && error.status === 404) {
-      throw new FatalError("Someone else restarted the demo, so this run is out of date. Start again.");
+      throw new FatalError("This run's data has been cleared. Run the extract again.");
     }
     if (error instanceof DataApiError && error.status < 500 && error.status !== 429) {
       throw new FatalError(error.message);
@@ -71,19 +71,11 @@ async function callApi<T>(request: Promise<T>): Promise<T> {
   }
 }
 
-async function currentChanges(runId: string) {
-  const changes = await callApi(getChanges());
-  if (changes.run.id !== runId) {
-    throw new FatalError("Someone else restarted the demo, so this run is out of date. Start again.");
-  }
-  return changes;
-}
-
 // Stands in for the customer's nightly extract landing.
 async function landExtract(scenario: string) {
   "use step";
   await emit(step("extract", "running"));
-  const { run } = await callApi(resetDemo(scenario));
+  const { run } = await callApi(startRun(scenario));
   await emit(step("extract", "done"));
   return run.id;
 }
@@ -91,7 +83,7 @@ async function landExtract(scenario: string) {
 async function checkAndHold(runId: string) {
   "use step";
   await emit(step("check", "running"));
-  const changes = await currentChanges(runId);
+  const changes = await callApi(getChanges(runId));
   const started = Date.now();
   const detection = await detect(changes);
   const ms = Date.now() - started;
@@ -106,6 +98,7 @@ async function checkAndHold(runId: string) {
 
   await emit(step("check", "done"), {
     type: "checked",
+    dataRunId: runId,
     verdict: detection.verdict,
     reason: detection.reason,
     held,
@@ -126,7 +119,7 @@ async function checkAndHold(runId: string) {
 async function explainChanges(runId: string) {
   "use step";
   await emit(step("explain", "running"), { type: "explain-start" });
-  const changes = await currentChanges(runId);
+  const changes = await callApi(getChanges(runId));
   const started = Date.now();
   const result = await explain(changes, (text) => emit({ type: "explain-text", text }));
   await emit(

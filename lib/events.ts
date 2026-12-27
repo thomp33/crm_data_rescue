@@ -7,6 +7,7 @@ export type RunEvent =
   | { type: "step"; id: StepId; status: "running" | "done"; at: number }
   | {
       type: "checked";
+      dataRunId: string;
       verdict: "normal" | "suspicious" | "unsure";
       reason: string;
       held: boolean;

@@ -99,9 +99,9 @@ export function Console({ initialRun }: { initialRun: string | null }) {
     return () => stop.abort();
   }, [runId, connection]);
 
-  const loadRecords = useCallback(async () => {
+  const loadRecords = useCallback(async (dataRunId: string) => {
     try {
-      const res = await fetch("/api/records");
+      const res = await fetch(`/api/records?run=${dataRunId}`);
       if (!res.ok) throw new Error();
       setRecords(await res.json());
     } catch {
@@ -111,11 +111,12 @@ export function Console({ initialRun }: { initialRun: string | null }) {
 
   const held = state.checked?.held ?? false;
   const restored = Boolean(state.restored);
+  const dataRunId = state.checked?.dataRunId;
   useEffect(() => {
-    if (!held) return;
-    const timer = setTimeout(loadRecords, 0);
+    if (!held || !dataRunId) return;
+    const timer = setTimeout(() => loadRecords(dataRunId), 0);
     return () => clearTimeout(timer);
-  }, [held, restored, loadRecords]);
+  }, [held, restored, dataRunId, loadRecords]);
 
   function open(id: string | null) {
     seen.current = 0;

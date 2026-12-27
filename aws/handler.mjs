@@ -1,11 +1,13 @@
 // The data API: the only way into the customer's database.
 // Runs on AWS Lambda behind API Gateway, which checks the API key first.
 //
-//   GET  /changes   what changed, with no personal data, so it is safe for the AI
-//   GET  /records   before and after values for the console; never for the AI
-//   POST /verdict   record the AI's verdict: hold the extract or let it through
-//   POST /restore   restore approved records
-//   POST /reset     put the demo back to the start
+// Every run has its own copy of the data, so visitors can't affect each other.
+//
+//   GET  /changes?run=ID   what changed, with no personal data, so it is safe for the AI
+//   GET  /records?run=ID   before and after values for the console; never for the AI
+//   POST /verdict          record the AI's verdict: hold the extract or let it through
+//   POST /restore          restore approved records
+//   POST /reset            start a new run with fresh data
 //
 // Decision: the rules (who must stay erased, what can be restored) are in
 // db/api.sql. This file only checks input and turns results into HTTP.
@@ -55,25 +57,26 @@ const publicRun = (r) => ({
   aiCostUsd: Number(r.ai_cost_usd),
 });
 
-async function latestRun() {
-  const { rows } = await db().query("select * from runs order by landed_at desc limit 1");
-  if (!rows[0]) throw Object.assign(new Error("There is no run yet"), { code: "DR404" });
+async function findRun(id) {
+  check(UUID.test(id), "run must be a run ID");
+  const { rows } = await db().query("select * from rescue.runs where id = $1", [id]);
+  if (!rows[0]) throw Object.assign(new Error("This run no longer exists"), { code: "DR404" });
   return publicRun(rows[0]);
 }
 
 const routes = {
-  "GET /changes": async () => {
-    const run = await latestRun();
+  "GET /changes": async (_, query) => {
+    const run = await findRun(query.run);
     const summary = await db().query(
       // Reps' names stay out: whoever isn't the job is just "staff".
-      `select case when changed_by = $1 then changed_by else 'staff' end as "changedBy", object, change_type as "changeType",
+      `select case when changed_by = $2 then changed_by else 'staff' end as "changedBy", object, change_type as "changeType",
               count(distinct record_id)::int as records,
               count(distinct record_id) filter (where erasure_requested)::int as "recordsWithARequest",
               array_agg(distinct field order by field) as fields
-       from extract_changes group by 1, 2, 3 order by 1, 2, 3`, [run.jobName]);
-    const erased = await db().query("select contact_id from erasure_requests order by 1");
+       from rescue.extract_changes where run_id = $1 group by 1, 2, 3 order by 1, 2, 3`, [run.id, run.jobName]);
+    const erased = await db().query("select contact_id from rescue.erasure_requests where run_id = $1 order by 1", [run.id]);
     const restorable = await db().query(
-      `select object, record_id as id, account_id as "accountId" from restorable_records order by 1, 2`);
+      `select object, record_id as id, account_id as "accountId" from rescue.restorable_records where run_id = $1 order by 1, 2`, [run.id]);
     return {
       run,
       erasureRequests: erased.rows.map((r) => r.contact_id),
@@ -82,29 +85,31 @@ const routes = {
     };
   },
 
-  "GET /records": async () => {
-    const run = await latestRun();
-    const params = [run.restoredIds];
+  "GET /records": async (_, query) => {
+    const run = await findRun(query.run);
+    const params = [run.id, run.restoredIds];
     const contacts = await db().query(
       `select g.id, g.account_id as "accountId", g.open_deal_value as "openDealValue",
-              g.id = any ($1) as restored,
+              g.id = any ($2) as restored,
               jsonb_build_object('firstName', g.first_name, 'lastName', g.last_name, 'email', g.email, 'phone', g.phone) as before,
               jsonb_build_object('firstName', s.first_name, 'lastName', s.last_name, 'email', s.email, 'phone', s.phone) as salesforce
-       from current_contacts g join sf_contacts s using (id)
-       where (g.id in (select record_id from restorable_records) or g.id = any ($1))
+       from rescue.current_contacts g join rescue.sf_contacts s using (run_id, id)
+       where run_id = $1 and (g.id in (select record_id from rescue.restorable_records where run_id = $1) or g.id = any ($2))
        order by g.id`, params);
     const accounts = await db().query(
-      `select g.id, g.name, g.id = any ($1) as restored,
+      `select g.id, g.name, g.id = any ($2) as restored,
               jsonb_build_object('phone', g.phone, 'billingStreet', g.billing_street) as before,
               jsonb_build_object('phone', s.phone, 'billingStreet', s.billing_street) as salesforce
-       from current_accounts g join sf_accounts s using (id)
-       where g.id in (select record_id from restorable_records) or g.id = any ($1)
+       from rescue.current_accounts g join rescue.sf_accounts s using (run_id, id)
+       where run_id = $1 and (g.id in (select record_id from rescue.restorable_records where run_id = $1) or g.id = any ($2))
        order by g.id`, params);
     // People who asked to be erased: IDs and company only, never their old values.
     const locked = await db().query(
       `select c.id, a.name as "accountName"
-       from erasure_requests e join current_contacts c on c.id = e.contact_id
-       join current_accounts a on a.id = c.account_id order by c.id`);
+       from rescue.erasure_requests e
+       join rescue.current_contacts c on c.run_id = e.run_id and c.id = e.contact_id
+       join rescue.current_accounts a on a.run_id = e.run_id and a.id = c.account_id
+       where e.run_id = $1 order by c.id`, [run.id]);
     return { run, contacts: contacts.rows, accounts: accounts.rows, stayingErased: locked.rows };
   },
 
@@ -114,7 +119,7 @@ const routes = {
     check(isText(b.reason, 1000), "reason is required, up to 1000 characters");
     const cost = b.aiCostUsd ?? 0;
     check(typeof cost === "number" && cost >= 0 && cost < 1000, "aiCostUsd must be a positive number");
-    const { rows } = await db().query("select * from record_verdict($1, $2, $3, $4)", [b.runId, b.verdict, b.reason, cost]);
+    const { rows } = await db().query("select * from rescue.record_verdict($1, $2, $3, $4)", [b.runId, b.verdict, b.reason, cost]);
     return { run: publicRun(rows[0]) };
   },
 
@@ -123,15 +128,15 @@ const routes = {
     check(Array.isArray(b.recordIds) && b.recordIds.length > 0 && b.recordIds.length <= 500
       && b.recordIds.every((id) => typeof id === "string" && RECORD_ID.test(id)), "recordIds must be a list of record IDs");
     check(isText(b.approvedBy, 100), "approvedBy is required");
-    const { rows } = await db().query("select * from restore_records($1, $2, $3)", [b.runId, b.recordIds, b.approvedBy]);
+    const { rows } = await db().query("select * from rescue.restore_records($1, $2, $3)", [b.runId, b.recordIds, b.approvedBy]);
     return { run: publicRun(rows[0]) };
   },
 
   "POST /reset": async (b) => {
     const scenario = b.scenario ?? "faulty";
     check(SCENARIOS.includes(scenario), `scenario must be one of: ${SCENARIOS.join(", ")}`);
-    await db().query("select reset_demo($1)", [scenario]);
-    return { run: await latestRun() };
+    const { rows } = await db().query("select rescue.start_run($1) as id", [scenario]);
+    return { run: await findRun(rows[0].id) };
   },
 };
 
@@ -152,7 +157,7 @@ export async function handler(event) {
       try { body = JSON.parse(text); } catch { throw new BadRequest("The body must be JSON"); }
       check(body && typeof body === "object" && !Array.isArray(body), "The body must be a JSON object");
     }
-    return reply(200, await route(body));
+    return reply(200, await route(body, event.queryStringParameters ?? {}));
   } catch (e) {
     if (e instanceof BadRequest) return reply(400, { error: e.message });
     if (STATUS[e.code]) return reply(STATUS[e.code], { error: e.message });
