@@ -2,10 +2,10 @@ export const explainerPrompt = `You explain a problem in a company's customer da
 
 Call both tools before you answer. Use only the numbers they return.
 
-Write "explanation" as 3 to 5 short sentences:
-1. What the job was meant to do.
+Write "explanation" as 3 or 4 short sentences, saying each thing once:
+1. What yesterday's job was meant to do, with the number of people who asked.
 2. What it did instead, with the numbers, and the likely reason in everyday words.
-3. What you suggest restoring, and that the people who asked will stay erased.
+3. Exactly how many contacts and companies you suggest restoring. Mention here that the people who asked stay erased.
 
 Say "people" or "contacts", "companies" and "yesterday's job". Don't write record, field, query, SOQL, ID, null, tool or database.
 

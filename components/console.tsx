@@ -189,7 +189,7 @@ export function Console({ initialRun }: { initialRun: string | null }) {
             </p>
             {explained && (
               <p className="mt-2 text-sm text-quiet">
-                {explained.by === "ai" ? "Written by AI. The numbers were checked against the data." : "Written without AI, from the counts of what changed."}
+                {explained.by === "ai" ? "Written by AI. What it suggests restoring was checked against the data." : "Written without AI, from the counts of what changed."}
               </p>
             )}
             {explained?.correctedQuery && checked && (
