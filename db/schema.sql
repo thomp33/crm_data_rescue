@@ -12,7 +12,7 @@
 
 begin;
 
-drop view  if exists extract_changes;
+drop view  if exists extract_changes cascade;
 drop table if exists runs, erasure_requests,
   incoming_contacts, current_contacts, sf_contacts,
   incoming_accounts, current_accounts, sf_accounts cascade;
