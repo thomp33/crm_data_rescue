@@ -25,6 +25,11 @@ test("changes: right counts and no personal data", async () => {
   assert.equal(r.restorable.filter((x) => x.object === "Contact").length, 40);
   assert.equal(r.restorable.filter((x) => x.object === "Account").length, 3);
   assert.equal(r.erasureRequests.length, 6);
+  assert.deepEqual(r.summary.find((x) => x.changedBy === "GDPR erasure job" && x.object === "Contact"), {
+    changedBy: "GDPR erasure job", object: "Contact", changeType: "wiped", records: 46, recordsWithARequest: 6,
+    fields: ["Email", "FirstName", "LastName", "Phone"],
+  });
+  assert.ok(!r.text.includes("rep."), "no staff names");
   const people = (await sql.query("select first_name, last_name, email, phone from current_contacts")).rows;
   for (const p of people) for (const v of Object.values(p)) assert.ok(!r.text.includes(`"${v}"`) && !r.text.includes(p.email));
 });

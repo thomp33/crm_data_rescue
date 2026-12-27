@@ -65,10 +65,12 @@ const routes = {
   "GET /changes": async () => {
     const run = await latestRun();
     const summary = await db().query(
-      `select object, field, change_type as "changeType", changed_by as "changedBy",
-              count(*)::int as records,
-              count(*) filter (where erasure_requested)::int as "askedToBeErased"
-       from extract_changes group by 1, 2, 3, 4 order by 4, 1, 2`);
+      // Reps' names stay out: whoever isn't the job is just "staff".
+      `select case when changed_by = $1 then changed_by else 'staff' end as "changedBy", object, change_type as "changeType",
+              count(distinct record_id)::int as records,
+              count(distinct record_id) filter (where erasure_requested)::int as "recordsWithARequest",
+              array_agg(distinct field order by field) as fields
+       from extract_changes group by 1, 2, 3 order by 1, 2, 3`, [run.jobName]);
     const erased = await db().query("select contact_id from erasure_requests order by 1");
     const restorable = await db().query(
       `select object, record_id as id, account_id as "accountId" from restorable_records order by 1, 2`);
