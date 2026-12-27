@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CRM Data Rescue
 
-## Getting Started
+A data job in Salesforce goes wrong and wipes the wrong customers. Today the business finds out days later and waits for IT to recover a backup. This demo spots it the same night, explains it in plain English, and lets a sales operations manager put it right in one click.
 
-First, run the development server:
+**Live demo:** https://crm-data-rescue.vercel.app
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Built as a take-home exercise. The company, its customers and every person shown are invented, and Salesforce is simulated.
+
+## Try it in two minutes
+
+1. Sign in with the one-click test user.
+2. Select **Run tonight's extract**. Six people asked to be erased, but the job wiped 46.
+3. Read what happened, then select **Restore 40 contacts and 3 accounts**. The six who asked stay erased.
+4. Start again and try a different night: a job that went right, or one with a hidden note telling the AI to approve it.
+
+Refresh at any point. The run carries on where it was.
+
+## How it works
+
+```mermaid
+flowchart LR
+  User[Sales operations] --> App[Next.js console]
+  subgraph Vercel
+    App --> WF[Workflow]
+    WF --> AI[AI SDK] --> GW[AI Gateway]
+  end
+  subgraph AWS
+    API[API Gateway + Lambda]
+  end
+  WF --> API
+  App --> API
+  API --> DB[(Postgres)]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Piece | Its job | Where |
+| --- | --- | --- |
+| AI SDK | Decides whether the extract looks wrong, and explains why | `lib/ai` |
+| AI Gateway | One endpoint for two models, each with a fallback from another provider | `lib/ai/models.ts` |
+| Workflows | Holds the data and waits for a person, for minutes or days | `workflows/rescue.ts` |
+| Data API | The only way into the customer's data | `aws` |
+| Rules | Who must stay erased, and what can be restored | `db/api.sql` |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Decisions worth knowing
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **The AI can't change data.** It has two read-only tools. A person approves, and the database checks again.
+- **If the AI is unsure or down, the data is held.** Nothing is overwritten.
+- **The database refuses to restore anyone who asked to be erased,** whoever or whatever asks.
+- **The AI never sees names or contact details,** only counts and the job's query.
+- **Every run has its own copy of the data,** so two visitors can't affect each other.
 
-## Learn More
+## Run it locally
 
-To learn more about Next.js, take a look at the following resources:
+You need Node.js 22 or later and a Postgres database.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Run `db/schema.sql`, `db/seed.sql`, then `db/api.sql`.
+2. Deploy the data API: see `aws/README.md`.
+3. Copy `.env.example` to `.env.local` and fill it in.
+4. `npm install`, then `npm run dev`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`npm test` checks the code around the AI. `cd aws && npm test` checks the data rules against a real Postgres.
