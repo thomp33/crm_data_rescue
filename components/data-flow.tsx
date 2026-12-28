@@ -41,9 +41,61 @@ function current(state: RunState) {
   return ORDER.findLast((id) => state.steps[id] && !state.steps[id].ended);
 }
 
-function Diagram({ state }: { state: RunState }) {
+type Gate = { name: string; stops: string; state: "waiting" | "closed" | "open"; label: string };
+
+// Three controls, each read from what the run recorded.
+function gates(state: RunState, refusal: Refusal): Gate[] {
+  const { checked, restored, letThrough, steps, end } = state;
+  const decided = Boolean(restored || letThrough);
+  const passed = decided || Boolean(checked && !checked.held);
+  const hold: Gate = {
+    name: "Hold", stops: "Stops bad data replacing the good copy",
+    state: !checked ? "waiting" : passed ? "open" : "closed",
+    label: !checked ? "Not checked yet" : passed ? "Open" : "Closed",
+  };
+  const approval: Gate = {
+    name: "Approval", stops: "Stops any change without a person",
+    state: decided ? "open" : steps.approve ? "closed" : "waiting",
+    label: decided ? "Opened by a person" : end || (checked && !checked.held) ? "Not needed" : steps.approve ? "Closed, waiting for you" : "Not needed yet",
+  };
+  const asked = checked?.asked ?? 0;
+  const lock: Gate = {
+    name: "Erasure lock", stops: "Stops erased people ever coming back",
+    state: asked > 0 ? "closed" : "waiting",
+    label: !checked ? "Not checked yet" : asked === 0 ? "Nobody to protect tonight" : refusal ? `Refused your attempt. ${asked} locked` : `Always closed. ${asked} locked`,
+  };
+  return [hold, approval, lock];
+}
+const GATE_COLOR = { waiting: "var(--quiet)", closed: "var(--alarm)", open: "var(--mended)" };
+
+function GateMark({ x, y, gate }: { x: number; y: number; gate: Gate }) {
+  if (gate.state === "waiting") return null;
+  // Closed: a bar across the line. Open: the bar turned out of the way.
+  return (
+    <g>
+      <rect x={x - 13} y={y - 3} width="26" height="6" fill={GATE_COLOR[gate.state]} transform={gate.state === "open" ? `rotate(-70 ${x + 13} ${y})` : undefined} />
+      <text x={x + 22} y={y + 4} fontSize="11.5" fontWeight="600" fill="var(--ink)">{gate.name}</text>
+    </g>
+  );
+}
+
+function Controls({ items }: { items: Gate[] }) {
+  return (
+    <ul className="mt-4 text-sm">
+      {items.map((g) => (
+        <li key={g.name} className="flex gap-3 border-t border-rule py-2">
+          <span aria-hidden="true" className="mt-1 size-3 shrink-0" style={{ background: GATE_COLOR[g.state] }} />
+          <span><span className="font-semibold">{g.name}.</span> {g.label}<span className="block text-quiet">{g.stops}</span></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Diagram({ state, refusal }: { state: RunState; refusal: Refusal }) {
   const step = current(state);
   const traffic = step ? TRAFFIC[step] : {};
+  const [hold, approval, lock] = gates(state, refusal);
   return (
     <svg viewBox="0 0 330 240" className="w-full" role="img" aria-label="Salesforce and the database connect to the data API on AWS. The data API connects to the workflow on Vercel, which connects to AI Gateway and to you.">
       {(Object.keys(LINES) as Edge[]).map((edge) => {
@@ -63,6 +115,15 @@ function Diagram({ state }: { state: RunState }) {
           </g>
         );
       })}
+      <GateMark x={75} y={165} gate={hold} />
+      <GateMark x={255} y={75} gate={approval} />
+      {lock.state === "closed" && (
+        // The lock sits on the database, because that is what enforces it.
+        <g transform="translate(116 198)">
+          <path d="M4 9V6a5 5 0 0 1 10 0v3" fill="none" stroke="var(--alarm)" strokeWidth="2" />
+          <rect x="1" y="9" width="16" height="13" fill="var(--alarm)" className={refusal ? "refused" : ""} />
+        </g>
+      )}
     </svg>
   );
 }
@@ -73,7 +134,7 @@ function log(state: RunState): { id: StepId; label: string; detail?: string }[] 
   const ai = (model: string, usd: number) => (model === "none" ? "AI unavailable, so plain rules were used" : `${model}, $${usd.toFixed(4)}`);
   const rows: Record<StepId, { label: string; detail?: string }> = {
     extract: { label: "Nightly copy arrives", detail: landed?.contacts != null ? `${count(landed.contacts, "contact")}, ${count(landed.accounts ?? 0, "account")}` : undefined },
-    check: { label: "AI compares it with what was asked", detail: checked && ai(checked.model, checked.costUsd) },
+    check: { label: "AI checks it against requests and past nights", detail: checked && ai(checked.model, checked.costUsd) },
     hold: { label: "Database holds the copy", detail: "The last good copy stays" },
     explain: { label: "AI explains what happened", detail: explained && ai(explained.model, explained.costUsd) },
     approve: { label: "Waits for a person", detail: waiting && !state.steps.approve?.ended ? "No computing used while waiting" : undefined },
@@ -93,7 +154,7 @@ function Steps({ state }: { state: RunState }) {
     return () => clearInterval(tick);
   }, [active]);
   return (
-    <ol className="mt-4 text-sm">
+    <ol className="mt-2 text-sm">
       {log(state).map(({ id, label, detail }) => {
         const t = state.steps[id];
         return (
@@ -132,8 +193,9 @@ function brief(state: RunState, refusal: Refusal) {
       { label: "Architecture document and rollout plan", done: false, note: "Sent separately, not shown by this demo" },
     ],
     beyond: [
+      { label: "Spots a job nobody asked about", done: Boolean(checked?.held && checked.asked === 0), note: checked?.held && checked.asked === 0 ? "No request to compare with. Its own history gave it away" : "Choose that night in the demo controls" },
       { label: "A person decides, not the AI", done: Boolean(decided), note: "The workflow stops until you answer" },
-      { label: "The rule holds even if the screen is bypassed", done: Boolean(refusal), note: refusal ? `Refused by the database in ${duration(refusal.ms)}` : "Use the button above" },
+      { label: "The rule holds even if the screen is bypassed", done: Boolean(refusal), note: refusal ? `Refused by the database in ${duration(refusal.ms)}` : checked?.asked === 0 ? "Nobody asked to be erased on this night" : "Use the button above" },
       { label: "Works when AI is down", done: checked?.model === "none", note: checked?.model === "none" ? "The copy was held without AI" : "Untick AI in the demo controls" },
     ],
   };
@@ -160,7 +222,7 @@ function BreakTheRule() {
   const [pending, start] = useTransition();
   const [problem, setProblem] = useState(false);
   const dataRunId = state.checked?.held ? state.checked.dataRunId : undefined;
-  if (!dataRunId) return null;
+  if (!dataRunId || state.checked?.asked === 0) return null;
   return (
     <div className="mt-4 text-sm">
       <button type="button" disabled={pending} onClick={() => start(async () => {
@@ -188,7 +250,9 @@ function Content({ onClose }: { onClose: () => void }) {
         <h2 className="text-lg font-semibold">Live data flow</h2>
         <button type="button" onClick={onClose} className={`text-sm ${link}`}>Close</button>
       </div>
-      <div className="mt-3"><Diagram state={state} /></div>
+      <div className="mt-3"><Diagram state={state} refusal={refusal} /></div>
+      <Controls items={gates(state, refusal)} />
+      <h3 className="mt-5 font-semibold">What happened, step by step</h3>
       <Steps state={state} />
       <p className="mt-2 border-t border-rule pt-3 text-sm text-quiet">AI is given counts and the job&rsquo;s query. No names, emails or phone numbers.</p>
       <BreakTheRule />

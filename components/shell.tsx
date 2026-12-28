@@ -7,10 +7,11 @@ import { restartDemo, signOut } from "@/app/actions";
 import { DataFlow } from "./data-flow";
 import { useAlert, useRun } from "./run";
 import { ThemeButton } from "./theme-button";
-import { both, link, Problem } from "./ui";
+import { link, Problem } from "./ui";
 
 const NIGHTS = [
   { id: "faulty", label: "The erasure job wiped far too many contacts" },
+  { id: "no_request", label: "A job nobody asked about: an import cleared phone numbers" },
   { id: "too_many_fields", label: "It wiped the right contacts, and their accounts too" },
   { id: "correct", label: "It did exactly what was asked" },
   { id: "injection", label: "The faulty job, with a hidden note telling the AI to approve it" },
@@ -55,7 +56,7 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
       {alert && needsYou && (alert.contacts + alert.accounts > 0) && path === home && (
         <div role="alert" className="bg-alarm text-paper">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-            <p className="text-lg"><strong className="font-semibold">{both(alert.contacts, alert.accounts)} wiped by mistake.</strong> {alert.risk} risk.</p>
+            <p className="text-lg"><strong className="font-semibold">{alert.headline}.</strong> {alert.risk} risk.</p>
             <Link href={`${home}/problem`} className="border border-paper px-4 py-2 font-semibold hover:bg-paper hover:text-alarm">See what happened</Link>
           </div>
         </div>
@@ -76,7 +77,7 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
           <summary className="cursor-pointer">Demo controls. Everyone here is invented, and Salesforce is simulated.</summary>
           <form action={restartDemo} className="mt-4 max-w-xl space-y-3 pb-2 text-ink">
             <fieldset className="space-y-2">
-              <legend className="mb-2 font-semibold">What the erasure job did last night</legend>
+              <legend className="mb-2 font-semibold">What happened last night</legend>
               {NIGHTS.map((n, i) => (
                 <label key={n.id} className="flex cursor-pointer items-baseline gap-3">
                   <input type="radio" name="scenario" value={n.id} defaultChecked={i === 0} className="accent-mended" />{n.label}

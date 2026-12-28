@@ -29,6 +29,12 @@ export type Changes = {
   run: Run;
   // How much arrived. Missing on version 2 of the API, which also has no /accept.
   totals?: { contacts: number; accounts: number };
+  // What this job did on earlier nights, in counts. Missing before version 4 of the API.
+  history?: {
+    nights: number;
+    usual: { object: "Contact" | "Account"; changeType: "wiped" | "edited"; field: string; nights: number; fewest: number; most: number }[];
+  };
+  contactsWithOpenDeals?: number;
   erasureRequests: string[];
   summary: ChangeSummary[];
   restorable: { object: "Contact" | "Account"; id: string; accountId: string }[];
@@ -39,7 +45,7 @@ type AccountValues = { phone: string | null; billingStreet: string | null };
 
 // Personal data. For the signed-in person's screen, never for the AI.
 export type Records = {
-  contacts: { id: string; accountId: string; openDealValue: number; restored: boolean; before: ContactValues; salesforce: ContactValues }[];
+  contacts: { id: string; accountId: string; accountName?: string; openDealValue: number; restored: boolean; before: ContactValues; salesforce: ContactValues }[];
   accounts: { id: string; name: string; restored: boolean; before: AccountValues; salesforce: AccountValues }[];
   stayingErased: { id: string; accountName: string }[];
 };

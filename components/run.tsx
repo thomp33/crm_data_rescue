@@ -2,7 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Records } from "@/lib/data-api";
+import { fieldWords } from "@/lib/evidence";
 import type { RunEvent, StepId } from "@/lib/events";
+import { both } from "./ui";
 
 type Of<T extends RunEvent["type"]> = Extract<RunEvent, { type: T }>;
 export type RunState = {
@@ -127,7 +129,9 @@ export function RunProvider({ id, children }: { id: string; children: React.Reac
 }
 
 // What the alert says: how many records, which type, and the risk.
-// Decision: the risk level is a plain rule, not the AI's opinion, so it is the same every time.
+// Decision: the risk level is a plain rule, not the AI's opinion, so it is the same
+// every time. High: more than 25 records, or people with open deals who can no
+// longer be emailed. Medium: anything else that was wiped.
 export function useAlert() {
   const { state, records } = useRun();
   const { checked, waiting, steps, end } = state;
@@ -135,6 +139,25 @@ export function useAlert() {
   const contacts = Math.max(0, checked.contactsChanged - checked.asked);
   const accounts = checked.accountsChanged;
   const deals = records?.contacts.reduce((n, c) => n + c.openDealValue, 0) ?? 0;
-  const risk = contacts + accounts === 0 ? "Low" : deals > 0 || contacts + accounts > 25 ? "High" : "Medium";
-  return { contacts, accounts, deals, risk, ready: Boolean(waiting), open: !steps.approve?.ended && !end };
+  const unreachable = deals > 0 && checked.fieldsWiped.includes("Email");
+  const risk = contacts + accounts === 0 ? "Low" : unreachable || contacts + accounts > 25 ? "High" : "Medium";
+  const lost = contacts > 0 ? fieldWords(checked.fieldsWiped) : "details";
+  const headline = lost === "details"
+    ? `${both(contacts, accounts)} wiped by mistake`
+    : `${both(contacts, accounts)} lost ${contacts === 1 ? "its" : "their"} ${lost}${contacts === 1 ? "" : "s"}`;
+  return { contacts, accounts, deals, risk, lost, headline, ready: Boolean(waiting), open: !steps.approve?.ended && !end };
+}
+
+// Records grouped by account. An account can be here because of its contacts,
+// even when its own details are fine.
+export function byAccount(records: Records) {
+  const groups = new Map<string, { id: string; name: string; account?: Records["accounts"][number]; contacts: Records["contacts"]; deals: number }>();
+  for (const a of records.accounts) groups.set(a.id, { id: a.id, name: a.name, account: a, contacts: [], deals: 0 });
+  for (const c of records.contacts) {
+    const g = groups.get(c.accountId) ?? { id: c.accountId, name: c.accountName ?? c.accountId, contacts: [], deals: 0 };
+    g.contacts.push(c);
+    g.deals += c.openDealValue;
+    groups.set(c.accountId, g);
+  }
+  return [...groups.values()];
 }

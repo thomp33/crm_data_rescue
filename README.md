@@ -48,6 +48,7 @@ flowchart LR
 - **If the AI is unsure or down, the data is held.** Nothing is overwritten.
 - **The database refuses to restore anyone who asked to be erased,** whoever or whatever asks.
 - **The AI never sees names or contact details,** only counts and the job's query.
+- **It works without a request.** Most jobs run with nobody asking. Each one is compared with its own earlier nights, so a usual number of an unusual change is still caught.
 - **The risk level is a rule, not an AI opinion,** so the same damage always gets the same level.
 - **Every run has its own copy of the data,** so two visitors can't affect each other.
 

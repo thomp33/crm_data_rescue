@@ -8,7 +8,7 @@ const messagesSchema = z.object({
 });
 
 export type Messages = z.infer<typeof messagesSchema> & { by: "ai" | "code"; model: string; costUsd: number };
-export type MessageFacts = { asked: number; wiped: { contacts: number; accounts: number }; restored: { contacts: number; accounts: number }; leftOut: number; explanation: string; correctedQuery: string | null };
+export type MessageFacts = { asked: number; job: string; lost: string; nights: number; wiped: { contacts: number; accounts: number }; restored: { contacts: number; accounts: number }; leftOut: number; explanation: string; correctedQuery: string | null };
 
 const prompt = `You draft two short messages for a sales operations manager to send after wiped Salesforce data was restored.
 
@@ -16,7 +16,9 @@ const prompt = `You draft two short messages for a sales operations manager to s
 - administrator: what the job did wrong, and a polite request to correct it before it runs again. 4 sentences at most. If suggestedQueryAttached is true, say once that a suggested query is below. Don't write the query.
 
 The facts:
-- askedToBeErased: people whose details were meant to be erased. They stay erased. This was not a mistake.
+- job: the name of the job, for the administrator only.
+- detailsLost: which details were wiped. Name them.
+- askedToBeErased: people whose details were meant to be erased. They stay erased. This was not a mistake. If it is 0, don't mention erasure.
 - wipedByMistake: the damage. Doesn't include the people who asked.
 - restored: what came back.
 - leftOutByChoice: wiped by mistake, but the manager chose not to restore them. If it is 0, don't mention it. Otherwise say they were left as they are.
@@ -31,15 +33,15 @@ export function plainMessages(f: MessageFacts): Pick<Messages, "salesReps" | "ad
     [n.contacts && s(n.contacts, "contact"), n.accounts && s(n.accounts, "account")].filter(Boolean).join(" and ") || "no records";
   const some = f.leftOut > 0;
   return {
-    salesReps: `Yesterday a data job wiped the details of ${list(f.wiped)} in Salesforce by mistake. ${some ? `We have restored ${list(f.restored)}` : "They have now been restored"}, so you can call and email as usual. You don't need to do anything.`,
-    administrator: `Yesterday's erasure job was meant to cover ${s(f.asked, "contact")}, but it also wiped ${list(f.wiped)}. We have restored ${some ? list(f.restored) : "them"}. Please check how the job selects records before it runs again.${f.correctedQuery ? " A suggested query is below." : ""}`,
+    salesReps: `Yesterday a data job wiped the ${f.lost} of ${list(f.wiped)} in Salesforce by mistake. ${some ? `We have restored ${list(f.restored)}` : "They have now been restored"}, so you can call and email as usual. You don't need to do anything.`,
+    administrator: `${f.asked > 0 ? `Yesterday's erasure job was meant to cover ${s(f.asked, "contact")}, but it also wiped ${list(f.wiped)}.` : `Yesterday the ${f.job} cleared the ${f.lost} of ${list(f.wiped)}. Nobody asked for that, and it isn't what the job usually does.`} We have restored ${some ? list(f.restored) : "them"}. Please check the job before it runs again.${f.correctedQuery ? " A suggested query is below." : ""}`,
   };
 }
 
 // Decision: these go to colleagues, so code checks every number in them. A first
 // version told sales reps that 46 contacts were wiped by accident. It was 40.
 function numbersAreRight(f: MessageFacts, m: { salesReps: string; administrator: string }) {
-  const allowed = new Set([f.asked, f.wiped.contacts, f.wiped.accounts, f.restored.contacts, f.restored.accounts, f.leftOut]);
+  const allowed = new Set([f.asked, f.wiped.contacts, f.wiped.accounts, f.restored.contacts, f.restored.accounts, f.leftOut, f.nights]);
   const numbers = `${m.salesReps} ${m.administrator}`.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+/g) ?? [];
   return numbers.every((n) => allowed.has(Number(n)));
 }
@@ -52,6 +54,8 @@ export async function draftMessages(facts: MessageFacts, model: LanguageModel | 
       model,
       instructions: prompt,
       prompt: JSON.stringify({
+        job: facts.job,
+        detailsLost: facts.lost,
         askedToBeErased: facts.asked,
         wipedByMistake: facts.wiped,
         restored: facts.restored,

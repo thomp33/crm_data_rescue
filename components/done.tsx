@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { restartDemo } from "@/app/actions";
 import { useRun } from "./run";
 import { both, clock, count, duration, link, secondary } from "./ui";
 
@@ -30,7 +31,7 @@ export function DoneScreen() {
     ...(steps.check?.ended ? [["From found to decided", duration(decided.at - steps.check.ended)] as [string, string]] : []),
     ...(letThrough ? [["Reason", letThrough.note] as [string, string]] : []),
     ...(restored?.leftOut ? [["Left out", count(restored.leftOut, "record")] as [string, string]] : []),
-    ...(restored ? [["Still erased", `${checked.asked} who asked`] as [string, string]] : []),
+    ...(restored && checked.asked > 0 ? [["Still erased", `${checked.asked} who asked`] as [string, string]] : []),
     ["Job", checked.jobName],
   ];
   return (
@@ -62,7 +63,16 @@ export function DoneScreen() {
           )}
         </section>
       )}
-      <Link href={`/app/${id}`} className={`mt-12 ${secondary}`}>Back to the dashboard</Link>
+      <div className="mt-12 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <Link href={`/app/${id}`} className={secondary}>Back to the dashboard</Link>
+        {checked.asked > 0 && (
+          <form action={restartDemo}>
+            <input type="hidden" name="scenario" value="no_request" />
+            <input type="hidden" name="ai" value="on" />
+            <button className={link}>Demo: see a night when nobody asked for anything</button>
+          </form>
+        )}
+      </div>
     </>
   );
 }

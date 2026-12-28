@@ -3,6 +3,7 @@ import { detect } from "@/lib/ai/detect";
 import { draftMessages, type MessageFacts } from "@/lib/ai/draft-messages";
 import { explain, restoreCounts } from "@/lib/ai/explain";
 import { acceptExtract, DataApiError, getChanges, recordVerdict, restoreRecords, startRun } from "@/lib/data-api";
+import { damaged, evidence, fieldWords } from "@/lib/evidence";
 import type { RunEvent, StepId } from "@/lib/events";
 
 export type Decision =
@@ -48,7 +49,7 @@ export async function rescueWorkflow(scenario: string, aiOn: boolean) {
     const recordIds = checked.recordIds.filter((id) => !leaveOut.has(id));
     const restored = await restore(runId, recordIds, decision.by, checked.recordIds.length - recordIds.length);
     const wiped = { contacts: checked.contacts, accounts: checked.accounts };
-    await draft({ asked: checked.asked, wiped, restored, leftOut: checked.recordIds.length - recordIds.length, ...explained }, aiOn);
+    await draft({ asked: checked.asked, job: checked.jobName, lost: checked.lost, nights: checked.nights, wiped, restored, leftOut: checked.recordIds.length - recordIds.length, ...explained }, aiOn);
     await finish({ type: "end", outcome: "restored" });
     return { outcome: "restored" as const };
   } catch (error) {
@@ -90,7 +91,11 @@ async function callApi<T>(request: Promise<T>): Promise<T> {
 async function landExtract(scenario: string) {
   "use step";
   await emit(step("extract", "running"));
-  const { run } = await callApi(startRun(scenario));
+  const { run } = await callApi(startRun(scenario)).catch((error) => {
+    // The night and the API are released separately, so this can happen for a while.
+    if (scenario === "no_request" && error instanceof FatalError) throw new FatalError("This night needs version 4 of the data API.");
+    throw error;
+  });
   await emit(step("extract", "done"));
   return run.id;
 }
@@ -110,10 +115,11 @@ async function checkAndHold(runId: string, aiOn: boolean) {
   );
   const held = run.status !== "accepted";
   const { jobName, jobQuery } = changes.run;
-  const count = (mine: boolean, object?: string) =>
-    changes.summary
-      .filter((c) => (c.changedBy === jobName) === mine && (!object || c.object === object))
-      .reduce((n, c) => n + c.records, 0);
+  const mine = changes.summary.filter((c) => c.changedBy === jobName);
+  const wiped = (object: string) => mine.filter((c) => c.object === object && c.changeType === "wiped").reduce((n, c) => n + c.records, 0);
+  // A record that was both edited and wiped counts once.
+  const touched = (object: string) => Math.max(0, ...mine.filter((c) => c.object === object).map((c) => c.records));
+  const found = evidence(changes);
 
   await emit(step("check", "done"), {
     type: "checked",
@@ -122,9 +128,12 @@ async function checkAndHold(runId: string, aiOn: boolean) {
     reason: detection.reason,
     held,
     asked: changes.erasureRequests.length,
-    contactsChanged: count(true, "Contact"),
-    accountsChanged: count(true, "Account"),
-    staffEdits: count(false),
+    contactsChanged: wiped("Contact"),
+    accountsChanged: wiped("Account"),
+    jobChanged: touched("Contact") + touched("Account"),
+    fieldsWiped: damaged(changes),
+    evidence: found,
+    staffEdits: changes.summary.filter((c) => c.changedBy !== jobName).reduce((n, c) => n + c.records, 0),
     jobName,
     jobQuery,
     canAccept: Boolean(changes.totals),
@@ -135,7 +144,8 @@ async function checkAndHold(runId: string, aiOn: boolean) {
   if (held) await emit(step("hold", "running"), step("hold", "done"));
 
   const { contacts, accounts } = restoreCounts(changes);
-  return { held, contacts, accounts, asked: changes.erasureRequests.length, recordIds: changes.restorable.map((r) => r.id) };
+  const lost = fieldWords(contacts > 0 ? damaged(changes) : damaged(changes, "Account"));
+  return { held, jobName, lost, nights: found?.nights ?? 0, contacts, accounts, asked: changes.erasureRequests.length, recordIds: changes.restorable.map((r) => r.id) };
 }
 
 async function explainChanges(runId: string, aiOn: boolean) {

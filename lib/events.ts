@@ -1,3 +1,5 @@
+import type { Evidence } from "./evidence";
+
 // What a run tells the screen, in order. The workflow keeps these, so a page
 // that reloads reads them again from the start and shows the same thing.
 // No names or contact details: the values come from /api/records.
@@ -19,6 +21,9 @@ export type RunEvent =
       jobName: string;
       jobQuery: string;
       canAccept: boolean;
+      jobChanged: number;
+      fieldsWiped: string[];
+      evidence: Evidence | null;
       model: string;
       costUsd: number;
       ms: number;

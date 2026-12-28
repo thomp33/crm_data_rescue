@@ -13,7 +13,7 @@ type Row = Omit<Day, "result"> & { result: keyof typeof RESULTS };
 
 function today(state: RunState): Row {
   const { checked, restored, letThrough, end, explanation } = state;
-  const changed = checked ? checked.contactsChanged + checked.accountsChanged + checked.staffEdits : 0;
+  const changed = checked ? checked.jobChanged + checked.staffEdits : 0;
   const result = restored ? "restored" : letThrough ? "intended" : end?.outcome === "accepted" ? "through" : end ? "stopped" : checked?.held ? "waiting" : "checking";
   return { daysAgo: 0, changed, result, finding: explanation || checked?.reason || "The check is still running." };
 }

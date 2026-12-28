@@ -1,6 +1,7 @@
 import { isStepCount, Output, tool, ToolLoopAgent, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Changes } from "../data-api";
+import { damaged, fieldWords } from "../evidence";
 import { detectorFacts } from "./detect";
 import { explainerPrompt } from "./explainer-prompt";
 import { costOf, gatewayOptions, models } from "./models";
@@ -36,6 +37,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // Used when the AI can't answer, or when its numbers don't match the data.
 export function plainExplanation(changes: Changes): string {
   const { contacts, accounts, stayErased } = restoreCounts(changes);
+  if (stayErased === 0 && contacts + accounts > 0) {
+    const fields = damaged(changes);
+    const nights = changes.history?.nights ?? 0;
+    const never = !changes.history?.usual.some((u) => u.changeType === "wiped" && fields.includes(u.field));
+    return `Nobody asked for this change. Yesterday's job cleared the ${fieldWords(fields)} of ${[contacts && plural(contacts, "contact"), accounts && plural(accounts, "account")].filter(Boolean).join(" and ")}.${nights > 0 && never ? ` It has never done that in its last ${nights} nights.` : ""} You can restore them to yesterday's values.`;
+  }
   if (contacts + accounts === 0) {
     return `Yesterday's job was meant to erase ${plural(stayErased, "person", "people")}. Nothing else looks damaged, so there is nothing to restore.`;
   }

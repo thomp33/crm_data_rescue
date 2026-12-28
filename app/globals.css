@@ -90,6 +90,15 @@ dialog::backdrop {
 .flow[data-back="true"] {
   animation-direction: reverse;
 }
+/* The erasure lock, just after it refused someone. */
+.refused {
+  animation: refused 250ms ease-in-out 6 alternate;
+}
+@keyframes refused {
+  to {
+    opacity: 0.2;
+  }
+}
 @keyframes flow {
   to {
     stroke-dashoffset: -12;
@@ -100,7 +109,8 @@ dialog::backdrop {
   .value::after {
     transition: none;
   }
-  .flow {
+  .flow,
+  .refused {
     animation: none;
   }
 }

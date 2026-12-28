@@ -16,10 +16,12 @@ export type Detection = z.infer<typeof detectionSchema> & { model: string; costU
 // What the AI sees: counts, the job and its query. No names, emails or record IDs.
 // Decision: staff edits are kept apart from the job's changes, with no request
 // count. Listed together, a small model blamed the job for ordinary edits.
-export function detectorFacts({ run, erasureRequests, summary }: Changes) {
+export function detectorFacts({ run, erasureRequests, summary, history, contactsWithOpenDeals }: Changes) {
   const describe = (c: ChangeSummary) => ({ what: c.object, change: c.changeType, howMany: c.records, details: c.fields });
   return {
-    request: { type: "Erase personal data (GDPR)", peopleWhoAsked: erasureRequests.length },
+    request: erasureRequests.length > 0
+      ? { type: "Erase personal data (GDPR)", peopleWhoAsked: erasureRequests.length }
+      : "None on record. Nobody logged a request, ticket or plan for what this job changed.",
     job: {
       name: run.jobName,
       query: run.jobQuery,
@@ -27,6 +29,14 @@ export function detectorFacts({ run, erasureRequests, summary }: Changes) {
         .filter((c) => c.changedBy === run.jobName)
         .map((c) => ({ ...describe(c), coveredByRequest: c.recordsWithARequest })),
     },
+    ...(history && {
+      sameJobOnEarlierNights: {
+        nights: history.nights,
+        usuallyChanged: history.usual.map((u) => ({ what: u.object, change: u.changeType, detail: u.field, nights: u.nights, fewest: u.fewest, most: u.most })),
+        everythingElse: "never changed by this job before",
+      },
+    }),
+    ...(contactsWithOpenDeals !== undefined && { contactsWithOpenDealsWhoLostDetailsNobodyAskedToErase: contactsWithOpenDeals }),
     staffEditsSameDay: summary.filter((c) => c.changedBy !== run.jobName).map(describe),
   };
 }

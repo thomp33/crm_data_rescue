@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { letThrough } from "@/app/actions";
-import { useAlert, useRun } from "./run";
-import { both, count, link, pounds, primary, Problem, secondary } from "./ui";
+import { byAccount, useAlert, useRun } from "./run";
+import { count, link, pounds, primary, Problem, secondary } from "./ui";
 import { isWiped, Value } from "./value";
 
 export function ProblemScreen() {
@@ -20,12 +20,12 @@ export function ProblemScreen() {
   return (
     <>
       <h1 className={`display text-4xl sm:text-6xl ${damaged ? "text-alarm" : ""}`}>
-        {damaged ? `${both(alert.contacts, alert.accounts)} wiped by mistake` : "Nothing looks damaged, but a person needs to check"}
+        {damaged ? alert.headline : "Nothing looks damaged, but a person needs to check"}
       </h1>
       {damaged && (
         <p className="mt-4 text-lg">
           <strong className="font-semibold">{alert.risk} risk.</strong>{" "}
-          {alert.deals > 0 ? `${pounds(alert.deals)} of open deals have no contact details.` : "Reps can’t see these details in Salesforce."}
+          {alert.deals > 0 ? `${pounds(alert.deals)} of open deals ${alert.lost === "details" ? "have no contact details" : `are with contacts who have no ${alert.lost}`}.` : "Reps can’t see these details in Salesforce."}
         </p>
       )}
 
@@ -43,6 +43,7 @@ export function ProblemScreen() {
         )}
       </section>
 
+      <HowWeKnow />
       <AskedAndWiped asked={checked.asked} contacts={checked.contactsChanged} />
       <Example />
 
@@ -71,9 +72,34 @@ function Nothing({ id, title, text }: { id: string; title: string; text: string 
   );
 }
 
+// Three questions, answered by code from the database. This is what tells a bad
+// night from a good one when nobody asked for anything.
+function HowWeKnow() {
+  const { state } = useRun();
+  const evidence = state.checked?.evidence;
+  if (!evidence) return null;
+  return (
+    <section className="mt-8 max-w-prose">
+      <h2 className="text-xl font-semibold">How we know</h2>
+      <dl className="mt-3 border-t-2 border-ink">
+        {evidence.findings.map((f) => (
+          <div key={f.question} className="grid grid-cols-[1.5rem_1fr] gap-x-3 border-b border-rule py-3">
+            <span aria-hidden="true" className={`mt-0.5 grid size-6 place-items-center font-semibold text-paper ${f.ok ? "bg-mended" : "bg-alarm"}`}>{f.ok ? "✓" : "!"}</span>
+            <div>
+              <dt className="font-semibold">{f.question}</dt>
+              <dd className="mt-0.5">{f.answer}</dd>
+            </div>
+          </div>
+        ))}
+      </dl>
+      {evidence.nights > 0 && <p className="mt-2 text-sm text-quiet">Compared with the last {evidence.nights} nights this job ran. In this demo, those nights are sample data.</p>}
+    </section>
+  );
+}
+
 // One square per contact the job wiped: those who asked, then those who didn't.
 function AskedAndWiped({ asked, contacts }: { asked: number; contacts: number }) {
-  if (contacts <= asked) return null;
+  if (asked === 0 || contacts <= asked) return null;
   return (
     <section className="mt-8">
       <h2 className="text-xl font-semibold">{count(asked, "contact")} asked to be erased. The job wiped {contacts}.</h2>
@@ -87,26 +113,21 @@ function AskedAndWiped({ asked, contacts }: { asked: number; contacts: number })
 
 function AtRisk() {
   const { records } = useRun();
-  if (!records || records.accounts.length + records.contacts.length === 0) return null;
-  const rows = records.accounts
-    .map((a) => {
-      const contacts = records.contacts.filter((c) => c.accountId === a.id);
-      return { ...a, contacts: contacts.length, deals: contacts.reduce((n, c) => n + c.openDealValue, 0) };
-    })
-    .sort((a, b) => b.deals - a.deals);
+  if (!records) return null;
+  const rows = byAccount(records).sort((a, b) => b.deals - a.deals);
   if (rows.length === 0) return null;
   return (
     <section className="mt-8 max-w-xl">
       <h2 className="text-xl font-semibold">At risk</h2>
       <table className="mt-3 w-full border-t-2 border-ink text-left">
         <thead className="text-sm text-quiet">
-          <tr><th scope="col" className="py-2 font-normal">Account</th><th scope="col" className="py-2 text-right font-normal">Contacts wiped</th><th scope="col" className="py-2 text-right font-normal">Open deals</th></tr>
+          <tr><th scope="col" className="py-2 font-normal">Account</th><th scope="col" className="py-2 text-right font-normal">Contacts affected</th><th scope="col" className="py-2 text-right font-normal">Open deals</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className="border-t border-rule">
               <th scope="row" className="py-2.5 pr-3 font-semibold">{r.name}</th>
-              <td className="py-2.5 text-right tabular-nums">{r.contacts}</td>
+              <td className="py-2.5 text-right tabular-nums">{r.contacts.length}</td>
               <td className="py-2.5 text-right tabular-nums">{pounds(r.deals)}</td>
             </tr>
           ))}
@@ -120,7 +141,7 @@ function Example() {
   const { records } = useRun();
   const contact = records?.contacts.find((c) => c.openDealValue > 0) ?? records?.contacts[0];
   if (!records || !contact) return null;
-  const account = records.accounts.find((a) => a.id === contact.accountId);
+  const account = byAccount(records).find((a) => a.id === contact.accountId);
   const { before, salesforce: now } = contact;
   const name = `${before.firstName} ${before.lastName}`;
   return (

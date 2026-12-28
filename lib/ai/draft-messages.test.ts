@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { draftMessages } from "./draft-messages";
 
-const facts = { asked: 6, wiped: { contacts: 2, accounts: 3 }, restored: { contacts: 1, accounts: 3 }, leftOut: 1, explanation: "x", correctedQuery: null };
+const facts = { asked: 6, job: "GDPR erasure job", lost: "details", nights: 28, wiped: { contacts: 2, accounts: 3 }, restored: { contacts: 1, accounts: 3 }, leftOut: 1, explanation: "x", correctedQuery: null };
 
 test("messages are still written when AI is off or fails", async () => {
   const failing = new MockLanguageModelV4({ doGenerate: async () => { throw new Error("down"); } });

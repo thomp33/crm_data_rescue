@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { approveRestore } from "@/app/actions";
 import type { Records } from "@/lib/data-api";
-import { useAlert, useRun } from "./run";
+import { byAccount, useAlert, useRun } from "./run";
 import { both, count, link, primary, Problem, secondary } from "./ui";
 import { isWiped, Value } from "./value";
 
@@ -62,41 +62,38 @@ function Review({ records }: { records: Records }) {
     );
   };
 
-  // A contact's account isn't always damaged itself, so group by every account seen.
-  const groups = Map.groupBy(records.contacts, (c) => c.accountId);
   return (
     <>
       <h1 className="display text-4xl sm:text-5xl">Choose what to restore</h1>
       <p className="mt-3 max-w-prose text-lg">Everything wiped by mistake is selected. Untick anything you want to leave as it is.</p>
 
-      <section className="mt-6 bg-ink p-5 text-paper">
+      {records.stayingErased.length > 0 && <section className="mt-6 bg-ink p-5 text-paper">
         <h2 className="text-lg font-semibold">{count(records.stayingErased.length, "contact")} asked to be erased and can&rsquo;t be restored</h2>
         <p className="mt-1">Not by you, and not by AI. The database refuses. {[...Map.groupBy(records.stayingErased, (p) => p.accountName)].map(([name, group]) => `${group.length} at ${name}`).join(", ")}.</p>
-      </section>
+      </section>}
 
       <div className="mt-8 grid grid-cols-2 gap-x-5 pr-4 pl-12 text-sm text-quiet" aria-hidden="true"><span>Before</span><span>In Salesforce now</span></div>
-      {records.accounts.map((a) => {
-        const people = groups.get(a.id) ?? [];
-        const ids = [a.id, ...people.map((c) => c.id)];
+      {byAccount(records).map(({ id: accountId, name: accountName, account: a, contacts: people }) => {
+        const ids = [...(a ? [a.id] : []), ...people.map((c) => c.id)];
         return (
-          <section key={a.id} aria-label={a.name} className="mt-2 mb-6 bg-paper">
+          <section key={accountId} aria-label={accountName} className="mt-2 mb-6 bg-paper">
             <div className="flex gap-3 border-b-2 border-ink p-4">
-              {box(ids, `Everything at ${a.name}`)}
+              {box(ids, `Everything at ${accountName}`)}
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold">{a.name}</h2>
-                <p className="text-sm text-quiet">1 account{people.length > 0 && ` and ${count(people.length, "contact")}`}</p>
+                <h2 className="font-semibold">{accountName}</h2>
+                <p className="text-sm text-quiet">{both(people.length, a ? 1 : 0)}</p>
               </div>
             </div>
             <details open={people.length === 0 || undefined}>
               <summary className={`px-4 py-3 text-sm ${link}`}>Show each record</summary>
               <ul>
-                <Line control={box([a.id], `Account ${a.name}`)} title={<>Account details</>} before={`${a.before.billingStreet}, ${a.before.phone}`}
-                  now={<><Value now={a.salesforce.billingStreet} before={a.before.billingStreet} /> <Value now={a.salesforce.phone} before={a.before.phone} /></>} />
+                {a && <Line control={box([a.id], `Account ${a.name}`)} title={<>Account details</>} before={`${a.before.billingStreet}, ${a.before.phone}`}
+                  now={<><Value now={a.salesforce.billingStreet} before={a.before.billingStreet} /> <Value now={a.salesforce.phone} before={a.before.phone} /></>} />}
                 {people.map((c) => {
                   const name = `${c.before.firstName} ${c.before.lastName}`;
                   return (
-                    <Line key={c.id} control={box([c.id], name)} title={name} before={c.before.email}
-                      now={<><Value now={isWiped(c.salesforce.lastName) ? null : name} before={name} /><span className="block text-sm"><Value now={c.salesforce.email} before={c.before.email} /></span></>} />
+                    <Line key={c.id} control={box([c.id], name)} title={name} before={`${c.before.email}, ${c.before.phone}`}
+                      now={<><Value now={isWiped(c.salesforce.lastName) ? null : name} before={name} /><span className="block text-sm"><Value now={c.salesforce.email} before={c.before.email} /> <Value now={c.salesforce.phone} before={c.before.phone} /></span></>} />
                   );
                 })}
               </ul>
@@ -116,7 +113,7 @@ function Review({ records }: { records: Records }) {
       <dialog ref={dialog} aria-labelledby="confirm" className="m-auto w-[min(30rem,calc(100vw-2rem))] bg-paper p-6 text-ink">
         <h2 id="confirm" className="text-2xl font-semibold">Restore {both(contacts, accounts)}?</h2>
         <p className="mt-3">Salesforce is updated first, then your reports. It takes a few minutes. With this demo&rsquo;s small data set, it takes seconds.</p>
-        <p className="mt-2">The {state.checked?.asked} who asked to be erased stay erased.</p>
+        {Boolean(state.checked?.asked) && <p className="mt-2">The {state.checked?.asked} who asked to be erased stay erased.</p>}
         <div className="mt-6 flex flex-wrap items-center gap-4">
           <button type="button" onClick={approve} disabled={pending} className={primary}>{pending ? "Restoring…" : "Restore"}</button>
           <button type="button" onClick={() => dialog.current?.close()} className={link}>Go back</button>
