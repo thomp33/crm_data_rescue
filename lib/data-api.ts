@@ -62,7 +62,12 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     signal: AbortSignal.timeout(15_000),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new DataApiError(res.status, data.error ?? data.message ?? "The data API failed");
+  // Our own API explains itself in "error". Anything else, such as a refusal from
+  // API Gateway, is for the logs and not for the person on the screen.
+  if (!res.ok) {
+    if (!data.error) console.error("data API", path.split("?")[0], res.status, data.message ?? "");
+    throw new DataApiError(res.status, data.error ?? "The data service didn't accept the request.");
+  }
   return data as T;
 }
 

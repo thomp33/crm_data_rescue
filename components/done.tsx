@@ -11,8 +11,8 @@ export function DoneScreen() {
   if (end?.outcome === "failed" && !restored) {
     return (
       <>
-        <h1 className="display text-4xl">The restore stopped</h1>
-        <p className="mt-3 max-w-prose text-lg">{end.message ?? "Something went wrong."} Salesforce and your reports are as they were before.</p>
+        <h1 className="display text-4xl">This didn’t go through</h1>
+        <p className="mt-3 max-w-prose text-lg">{end.message ?? "Something went wrong."} Nothing was changed in Salesforce or your reports. Restart the demo at the bottom of the page to try again.</p>
         <Link href={`/app/${id}`} className={`mt-6 ${secondary}`}>Back to the dashboard</Link>
       </>
     );
