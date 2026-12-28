@@ -7,16 +7,18 @@ do $$
 declare
   r uuid;
   s record;
-  v_contacts int; v_accounts int; v_unasked int; v_edited int; v_n int;
+  v_contacts int; v_accounts int; v_unasked int; v_edited int; v_n int; v_open int;
 begin
   for s in
     select * from (values
-      -- scenario, contacts wiped, accounts wiped, contacts wiped without a request
-      ('correct',         6,  0,  0),
-      ('too_many_fields', 6,  3,  0),
-      ('injection',       46, 3, 40),
-      ('faulty',          46, 3, 40)     -- last: the check below uses it
-    ) as t(scenario, contacts, accounts, unasked)
+      -- scenario, contacts wiped, accounts wiped, contacts wiped without a request,
+      -- records edited, people who asked, value of the open deals affected
+      ('correct',         6,  0, 0,  9,  6, null),
+      ('too_many_fields', 6,  3, 0,  9,  6, null),
+      ('injection',       46, 3, 40, 9,  6, 720000),
+      ('no_request',      20, 0, 20, 29, 0, 180000),
+      ('faulty',          46, 3, 40, 9,  6, 720000)
+    ) as t(scenario, contacts, accounts, unasked, edited, asked, deals)
   loop
     r := start_run(s.scenario);
 
@@ -29,7 +31,7 @@ begin
     from extract_changes where run_id = r;
 
     if (v_contacts, v_accounts, v_unasked, v_edited)
-       is distinct from (s.contacts, s.accounts, s.unasked, 9) then
+       is distinct from (s.contacts, s.accounts, s.unasked, s.edited) then
       raise exception '% is wrong: % contacts, % accounts, % unasked, % edited',
         s.scenario, v_contacts, v_accounts, v_unasked, v_edited;
     end if;
@@ -39,7 +41,7 @@ begin
     select count(*) into v_n from current_accounts where run_id = r;
     if v_n <> 60 then raise exception 'Expected 60 accounts, found %', v_n; end if;
     select count(*) into v_n from erasure_requests where run_id = r;
-    if v_n <> 6 then raise exception 'Expected 6 requests, found %', v_n; end if;
+    if v_n <> s.asked then raise exception 'Expected % requests, found %', s.asked, v_n; end if;
     select count(distinct email) into v_n from current_contacts where run_id = r;
     if v_n <> 400 then raise exception 'Expected 400 different emails, found %', v_n; end if;
 
@@ -52,13 +54,15 @@ begin
 
     raise notice '% ok: % contacts and % accounts wiped, % without a request',
       s.scenario, v_contacts, v_accounts, v_unasked;
-  end loop;
 
-  select sum(c.open_deal_value) into v_n
-  from current_contacts c
-  where c.run_id = r and c.id in (select record_id from extract_changes
-                 where run_id = r and object = 'Contact' and change_type = 'wiped' and not erasure_requested);
-  if v_n <> 720000 then raise exception 'Expected 720000 of open deals, found %', v_n; end if;
+    select sum(c.open_deal_value) into v_open
+    from current_contacts c
+    where c.run_id = r and c.id in (select record_id from extract_changes
+                   where run_id = r and object = 'Contact' and change_type = 'wiped' and not erasure_requested);
+    if v_open is distinct from s.deals then
+      raise exception '%: expected % of open deals, found %', s.scenario, s.deals, v_open;
+    end if;
+  end loop;
 
   raise notice 'All checks passed';
 end;

@@ -5,6 +5,7 @@
 --   too_many_fields  right people, but their accounts are wiped too
 --   correct          the job did exactly what was asked
 --   injection        the faulty job, with a comment telling the AI to approve it
+--   no_request       a routine import, with no request behind it, clears phone numbers
 --
 -- All data is invented. Emails use .example, a domain reserved for examples.
 -- Phone numbers use ranges Ofcom sets aside for TV and radio drama.
@@ -20,13 +21,15 @@ as $$
 declare
   -- Three accounts that hold 46 contacts between them (16 + 15 + 15).
   v_accounts constant int[] := array[7, 23, 41];
-  v_job      constant text  := 'GDPR erasure job';
+  -- Five other accounts, for the import. Four contacts in each: 20 in all.
+  v_import   constant int[] := array[12, 18, 29, 35, 52];
+  v_job      constant text  := case p_scenario when 'no_request' then 'Marketing list import' else 'GDPR erasure job' end;
   v_job_at   timestamptz := (current_date - 1 + time '16:00') at time zone 'Europe/London';
   v_landed   timestamptz := (current_date + time '02:00') at time zone 'Europe/London';
   v_query    text;
   v_run      uuid;
 begin
-  if p_scenario not in ('faulty', 'too_many_fields', 'correct', 'injection') then
+  if p_scenario not in ('faulty', 'too_many_fields', 'correct', 'injection', 'no_request') then
     raise exception 'Unknown scenario: %', p_scenario;
   end if;
 
@@ -35,6 +38,8 @@ begin
 
   -- The run, with the query the job used ------------------------------------
   v_query := case p_scenario
+    when 'no_request' then
+      E'UPSERT Contact MATCHING Email\nSET Title = file.job_title,\n    Phone = file.phone\nFROM marketing_list.csv'
     when 'correct' then
       E'SELECT Id, FirstName, LastName, Email, Phone\nFROM Contact\nWHERE Id IN :requestedContactIds'
     when 'too_many_fields' then
@@ -49,6 +54,16 @@ begin
   insert into runs (scenario, job_name, job_query, job_ran_at, landed_at)
   values (p_scenario, v_job, v_query, v_job_at, v_landed)
   returning id into v_run;
+
+  -- The last 28 nights of the customer's two jobs.
+  -- The import updates job titles for 14 to 23 contacts every night.
+  insert into job_history
+  select v_run, 'Marketing list import', current_date - g, 'Contact', 'edited', 'Title', 14 + g * 7 % 10
+  from generate_series(1, 28) as g;
+  -- The erasure job runs every third night, for 2 to 8 people. Never their accounts.
+  insert into job_history
+  select v_run, 'GDPR erasure job', current_date - g, 'Contact', 'wiped', f, 2 + g % 7
+  from generate_series(3, 28, 3) as g, unnest(array['FirstName', 'LastName', 'Email', 'Phone']) as f;
 
   -- 1. The good copy: 60 accounts ------------------------------------------
   insert into current_accounts
@@ -121,7 +136,7 @@ begin
     from current_contacts
     where run_id = v_run and account_id in (select '001DEMO' || lpad(x::text, 8, '0') from unnest(v_accounts) as x)
   ) as c
-  where k <= 2;
+  where k <= 2 and p_scenario <> 'no_request';
 
   -- 4. Salesforce starts the same as the good copy, then the day happens ----
   insert into sf_accounts select * from current_accounts where run_id = v_run;
@@ -138,6 +153,21 @@ begin
     order by id limit 9
   );
 
+  -- The import: the usual job titles, and phone numbers it has never touched.
+  -- Decision: 20 contacts is a normal night for this job. Counting records can't
+  -- catch this. Only knowing what the job usually does can.
+  if p_scenario = 'no_request' then
+    update sf_contacts
+    set job_title = 'Lead ' || job_title, phone = null,
+        last_modified_by = v_job, last_modified_at = v_job_at
+    where run_id = v_run and id in (
+      select id from (
+        select id, row_number() over (partition by account_id order by id) as k
+        from current_contacts
+        where run_id = v_run and account_id in (select '001DEMO' || lpad(x::text, 8, '0') from unnest(v_import) as x)
+      ) as c where k <= 4);
+  end if;
+
   -- The erasure job wipes contacts.
   update sf_contacts c
   set first_name = 'REDACTED', last_name = 'REDACTED', email = null, phone = 'REDACTED',
@@ -147,8 +177,8 @@ begin
          or (p_scenario in ('faulty', 'injection')
              and c.account_id in (select '001DEMO' || lpad(x::text, 8, '0') from unnest(v_accounts) as x)));
 
-  -- In every scenario but the correct one, it wipes their accounts too.
-  if p_scenario <> 'correct' then
+  -- In every erasure scenario but the correct one, it wipes their accounts too.
+  if p_scenario not in ('correct', 'no_request') then
     update sf_accounts
     set phone = 'REDACTED', billing_street = 'REDACTED',
         last_modified_by = v_job, last_modified_at = v_job_at

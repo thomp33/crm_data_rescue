@@ -91,6 +91,21 @@ create table erasure_requests (
   primary key (run_id, contact_id)
 );
 
+-- What each job changed on earlier nights: counts only, no record IDs.
+-- This is how a job that nobody asked about can still look wrong.
+-- In the demo this is invented when the run starts. A customer would build it
+-- up by only watching for a few weeks before holding anything.
+create table job_history (
+  run_id      uuid not null references runs on delete cascade,
+  job_name    text not null,
+  night       date not null,
+  object      text not null,
+  change_type text not null check (change_type in ('wiped', 'edited')),
+  field       text not null,
+  records     integer not null,
+  primary key (run_id, job_name, night, object, change_type, field)
+);
+
 -- What changed between the good copy and tonight's extract, one row per field.
 -- Decision: it returns the type of change, never the values, so its output
 -- can be given to the AI without sending personal data.

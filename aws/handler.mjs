@@ -35,7 +35,7 @@ class BadRequest extends Error {}
 const STATUS = { DR404: 404, DR409: 409, DR403: 403, DR422: 422 };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const RECORD_ID = /^00[13]DEMO\d{8}$/;
-const SCENARIOS = ["faulty", "too_many_fields", "correct", "injection"];
+const SCENARIOS = ["faulty", "too_many_fields", "correct", "injection", "no_request"];
 
 function check(ok, message) {
   if (!ok) throw new BadRequest(message);
@@ -82,9 +82,21 @@ const routes = {
     const totals = await db().query(
       `select (select count(*)::int from rescue.incoming_contacts where run_id = $1) as contacts,
               (select count(*)::int from rescue.incoming_accounts where run_id = $1) as accounts`, [run.id]);
+    // What this job did on earlier nights, and how many people with open deals are affected.
+    const nights = await db().query(
+      "select count(distinct night)::int as n from rescue.job_history where run_id = $1 and job_name = $2", [run.id, run.jobName]);
+    const usual = await db().query(
+      `select object, change_type as "changeType", field, count(*)::int as nights,
+              min(records)::int as fewest, max(records)::int as most
+       from rescue.job_history where run_id = $1 and job_name = $2 group by 1, 2, 3 order by 1, 2, 3`, [run.id, run.jobName]);
+    const deals = await db().query(
+      `select count(*)::int as n from rescue.current_contacts
+       where run_id = $1 and open_deal_value > 0 and id in (select record_id from rescue.restorable_records where run_id = $1)`, [run.id]);
     return {
       run,
       totals: totals.rows[0],
+      history: { nights: nights.rows[0].n, usual: usual.rows },
+      contactsWithOpenDeals: deals.rows[0].n,
       erasureRequests: erased.rows.map((r) => r.contact_id),
       summary: summary.rows,
       restorable: restorable.rows,
@@ -95,12 +107,13 @@ const routes = {
     const run = await findRun(query.run);
     const params = [run.id, run.restoredIds];
     const contacts = await db().query(
-      `select g.id, g.account_id as "accountId", g.open_deal_value as "openDealValue",
+      `select g.id, g.account_id as "accountId", a.name as "accountName", g.open_deal_value as "openDealValue",
               g.id = any ($2) as restored,
               jsonb_build_object('firstName', g.first_name, 'lastName', g.last_name, 'email', g.email, 'phone', g.phone) as before,
               jsonb_build_object('firstName', s.first_name, 'lastName', s.last_name, 'email', s.email, 'phone', s.phone) as salesforce
        from rescue.current_contacts g join rescue.sf_contacts s using (run_id, id)
-       where run_id = $1 and (g.id in (select record_id from rescue.restorable_records where run_id = $1) or g.id = any ($2))
+       join rescue.current_accounts a on a.run_id = $1 and a.id = g.account_id
+       where g.run_id = $1 and (g.id in (select record_id from rescue.restorable_records where run_id = $1) or g.id = any ($2))
        order by g.id`, params);
     const accounts = await db().query(
       `select g.id, g.name, g.id = any ($2) as restored,

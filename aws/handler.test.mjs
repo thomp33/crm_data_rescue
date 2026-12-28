@@ -145,6 +145,30 @@ test("a person can let a held extract through, with a reason, once", async () =>
   assert.deepEqual((await accept({ note: "again" })).run, r.run);
 });
 
+test("a job nobody asked about: its history shows what is unusual", async () => {
+  run = (await reset("no_request")).run;
+  const r = await call("GET", "/changes");
+  assert.equal(r.erasureRequests.length, 0);
+  assert.equal(r.restorable.length, 20);
+  assert.equal(r.contactsWithOpenDeals, 15);
+  assert.deepEqual(r.history, { nights: 28, usual: [{ object: "Contact", changeType: "edited", field: "Title", nights: 28, fewest: 14, most: 23 }] });
+  assert.deepEqual(r.summary.filter((x) => x.changedBy === "Marketing list import").map((x) => [x.changeType, x.records, x.fields]),
+    [["edited", 20, ["Title"]], ["wiped", 20, ["Phone"]]]);
+  const { contacts } = await call("GET", "/records");
+  assert.equal(new Set(contacts.map((c) => c.accountName)).size, 5);
+});
+
+test("it is held even if the AI says it is normal, and only the phone numbers come back", async () => {
+  run = (await reset("no_request")).run;
+  const v = await call("POST", "/verdict", { runId: run.id, verdict: "normal", reason: "20 is a usual number" });
+  assert.equal(v.run.status, "held");
+  const recordIds = (await call("GET", "/changes")).restorable.map((x) => x.id);
+  assert.equal((await call("POST", "/restore", { runId: run.id, recordIds, approvedBy: "sales.ops" })).status, 200);
+  for (const t of ["sf_contacts", "current_contacts"]) {
+    assert.deepEqual(await one(`select count(*) filter (where phone is null)::int blank, count(*) filter (where job_title like 'Lead %')::int titles from ${t} t`), { blank: 0, titles: 20 }, t);
+  }
+});
+
 test("bad input gives a clear 4xx", async () => {
   assert.equal((await call("GET", "/constructor")).status, 404);
   assert.equal((await call("GET", "/changes", undefined, "")).status, 400);

@@ -34,8 +34,21 @@ language sql set search_path = rescue as $$
   where a.run_id = p_run and i.run_id = p_run and i.id = a.id and a.id <> all (p_keep);
 $$;
 
+-- Contact details the job cleared that nobody asked for, and that it never
+-- cleared on an earlier night.
+create or replace view unusual_wipes as
+select c.run_id, c.record_id, c.object, c.field
+from extract_changes c
+join runs r on r.id = c.run_id and r.job_name = c.changed_by
+where c.change_type = 'wiped' and not c.erasure_requested
+  and not exists (
+    select 1 from job_history h
+    where h.run_id = c.run_id and h.job_name = r.job_name and h.object = c.object
+      and h.field = c.field and h.change_type = 'wiped');
+
 -- Records what the AI decided. Only 'normal' lets the extract through, and even
--- then the safety net holds it if one job changed more than 25 records.
+-- then the safety net holds it if one job changed more than 25 records, or
+-- cleared something nobody asked for and it has never cleared before.
 create or replace function record_verdict(p_run uuid, p_verdict text, p_reason text, p_cost numeric default 0)
 returns runs
 language plpgsql set search_path = rescue as $$
@@ -55,7 +68,8 @@ begin
   select count(distinct record_id) into v_changed
   from extract_changes where run_id = p_run and changed_by = v_run.job_name;
 
-  if p_verdict = 'normal' and v_changed <= 25 then
+  if p_verdict = 'normal' and v_changed <= 25
+     and not exists (select 1 from unusual_wipes where run_id = p_run) then
     perform accept_incoming(p_run, '{}');
     v_run.status := 'accepted';
   else
