@@ -1,19 +1,17 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
-import { costOf, gatewayOptions, models } from "./models";
+import { costOf, gatewayOptions, modelOf, models } from "./models";
 
 const messagesSchema = z.object({
-  salesReps: z.string().describe("Message to the sales reps"),
   administrator: z.string().describe("Message to the Salesforce administrator"),
 });
 
-export type Messages = z.infer<typeof messagesSchema> & { by: "ai" | "code"; model: string; costUsd: number };
+export type Messages = { salesReps: string; administrator: string } & { by: "ai" | "code"; model: string; costUsd: number };
 export type MessageFacts = { asked: number; job: string; lost: string; nights: number; wiped: { contacts: number; accounts: number }; restored: { contacts: number; accounts: number }; leftOut: number; explanation: string; correctedQuery: string | null };
 
-const prompt = `You draft two short messages for a sales operations manager to send after wiped Salesforce data was restored.
+const prompt = `You draft a short message for a sales operations manager to send to their Salesforce administrator, after wiped data was restored.
 
-- salesReps: what happened to contacts and accounts, what is back in Salesforce, and that no action is needed. 3 sentences at most. No technical detail.
-- administrator: what the job did wrong, and a polite request to correct it before it runs again. 4 sentences at most. If suggestedQueryAttached is true, say once that a suggested query is below. Don't write the query.
+Say what the job did wrong, and a polite request to correct it before it runs again. 4 sentences at most. If suggestedQueryAttached is true, say once that a suggested query is below. Don't write the query.
 
 The facts:
 - job: the name of the job, for the administrator only.
@@ -40,12 +38,16 @@ export function plainMessages(f: MessageFacts): Pick<Messages, "salesReps" | "ad
 
 // Decision: these go to colleagues, so code checks every number in them. A first
 // version told sales reps that 46 contacts were wiped by accident. It was 40.
-function numbersAreRight(f: MessageFacts, m: { salesReps: string; administrator: string }) {
+function numbersAreRight(f: MessageFacts, text: string) {
   const allowed = new Set([f.asked, f.wiped.contacts, f.wiped.accounts, f.restored.contacts, f.restored.accounts, f.leftOut, f.nights]);
-  const numbers = `${m.salesReps} ${m.administrator}`.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+/g) ?? [];
+  const numbers = text.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+/g) ?? [];
   return numbers.every((n) => allowed.has(Number(n)));
 }
 
+// Decision: the sales reps' message is filled in by code. It goes to the most
+// people, it always says the same few things, and the AI got it wrong twice.
+// The administrator's needs judgement about the job, so the AI drafts that one.
+//
 // Drafts only. Nothing in this app sends a message.
 export async function draftMessages(facts: MessageFacts, model: LanguageModel | "off" = models.explainer.primary): Promise<Messages> {
   try {
@@ -67,8 +69,8 @@ export async function draftMessages(facts: MessageFacts, model: LanguageModel | 
       providerOptions: { ...gatewayOptions(models.explainer.fallbacks, "messages"), openai: { reasoningEffort: "low" } },
       timeout: 30_000,
     });
-    if (!numbersAreRight(facts, result.output)) throw new Error("wrong numbers");
-    return { ...result.output, by: "ai", model: result.response.modelId, costUsd: costOf(result.providerMetadata) };
+    if (!numbersAreRight(facts, result.output.administrator)) throw new Error("wrong numbers");
+    return { salesReps: plainMessages(facts).salesReps, administrator: result.output.administrator, by: "ai", model: modelOf(result.providerMetadata, result.response.modelId), costUsd: costOf(result.providerMetadata) };
   } catch (error) {
     console.error("message drafts failed", error instanceof Error ? error.name : "unknown");
     return { ...plainMessages(facts), by: "code", model: "none", costUsd: 0 };

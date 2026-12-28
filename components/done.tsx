@@ -54,7 +54,7 @@ export function DoneScreen() {
       {restored && (
         <section className="mt-12" aria-live="polite">
           <h2 className="text-xl font-semibold">Tell the people who need to know</h2>
-          <p className="mt-1 text-quiet">{messages ? `${messages.by === "ai" ? "Drafted by AI" : "Drafted without AI"}. Nothing has been sent: copy each one, check it and send it yourself.` : end ? "" : "Drafting two messages…"}</p>
+          <p className="mt-1 text-quiet">{messages ? `${messages.by === "ai" ? "The first is filled in from the facts. AI drafted the second" : "Both are filled in from the facts, without AI"}. Nothing has been sent: copy each one, check it and send it yourself.` : end ? "" : "Drafting two messages…"}</p>
           {messages && (
             <div className="mt-5 grid gap-6 md:grid-cols-2">
               <Message to="Sales reps" text={messages.salesReps} />

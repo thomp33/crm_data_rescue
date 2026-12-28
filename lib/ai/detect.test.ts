@@ -30,6 +30,14 @@ test("returns the model's verdict", async () => {
   assert.equal(d.verdict, "normal");
 });
 
+test("code overrules an AI that says all is well", async () => {
+  const tooFew = { ...changes, erasureRequests: ["003DEMO00000001", "003DEMO00000002"] } as Changes;
+  const d = await detect(tooFew, answers(JSON.stringify({ intended: "a", happened: "b", verdict: "normal", reason: "c" })));
+  assert.equal(d.verdict, "suspicious");
+  assert.equal(d.aiVerdict, "normal");
+  assert.match(d.reason, /1 of the 2 people/);
+});
+
 test("a broken answer or an outage is unsure, so the extract is held", async () => {
   assert.equal((await detect(changes, answers("I think it's fine"))).verdict, "unsure");
   assert.equal((await detect(changes, answers('{"verdict":"approved"}'))).verdict, "unsure");

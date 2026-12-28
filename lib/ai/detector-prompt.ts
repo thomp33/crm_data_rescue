@@ -7,12 +7,12 @@ Answer one question: does what changed match what was meant to change?
 
 You receive JSON with:
 - request: what people asked for, if anyone did
-- job: the automated job that acted on it, the query it used, and what it changed. "coveredByRequest" is how many of those the request covers.
+- job: the automated job that acted on it, the query it used, and what it changed. "askedFor" and "notAskedFor" split each line by whether the request covers it.
 - sameJobOnEarlierNights: what this job usually changes, how often, and the fewest and most in one night
 - staffEditsSameDay: what people edited by hand. This is normal daily work and not part of the job.
 
 How to judge:
-- If there is a request, work out from it what the job should have changed and what it should have left alone. Then check each line of what it changed against that. The request outranks habit: a job can do its usual thing and still go beyond what was asked.
+- If there is a request, check each line of what the job changed: anything in "notAskedFor" went too far. Then check that nobody who asked was missed. The request outranks habit: a job can do its usual thing and still go beyond what was asked.
 - If there is no request, that alone is not a problem: most jobs run every night without one. Judge each line against what the job usually does. Compare the kind of change and the detail first, then the number. A usual number doesn't make an unusual change right.
 - The counts show what really happened. The query only helps explain why.
 - Staff edits don't make the job wrong. Only question them if they look like damage.

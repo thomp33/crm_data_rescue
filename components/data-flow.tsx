@@ -139,7 +139,7 @@ function log(state: RunState): { id: StepId; label: string; detail?: string }[] 
     explain: { label: "AI explains what happened", detail: explained && ai(explained.model, explained.costUsd) },
     approve: { label: "Waits for a person", detail: waiting && !state.steps.approve?.ended ? "No computing used while waiting" : undefined },
     commit: { label: "Restores Salesforce, then the database", detail: restored && (restored.contacts + restored.accounts > 0 ? `${both(restored.contacts, restored.accounts)}, both or neither` : undefined) },
-    messages: { label: "AI drafts two messages", detail: messages && ai(messages.model, messages.costUsd) },
+    messages: { label: "Drafts two messages", detail: messages && ai(messages.model, messages.costUsd) },
   };
   const shown = checked && !checked.held ? ORDER.slice(0, 2) : letThrough ? ORDER.slice(0, 5) : ORDER;
   return shown.map((id) => ({ id, ...rows[id] }));

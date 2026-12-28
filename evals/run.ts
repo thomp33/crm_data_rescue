@@ -10,7 +10,8 @@ import { generateText } from "ai";
 import type { Changes } from "../lib/data-api";
 import { detect } from "../lib/ai/detect";
 import { explain } from "../lib/ai/explain";
-import { gatewayOptions, models } from "../lib/ai/models";
+import { mustHold } from "../lib/evidence";
+import { gatewayOptions, modelOf, models } from "../lib/ai/models";
 import cases from "./cases.json";
 
 type Case = (typeof cases)[number] & { restore?: number[] };
@@ -39,12 +40,12 @@ function toChanges(c: Case): Changes {
   } as unknown as Changes;
 }
 
-const pause = () => new Promise((r) => setTimeout(r, 1500)); // The free credit has a low rate limit.
+const pause = () => new Promise((r) => setTimeout(r, 4000)); // The free credit has a low rate limit.
 const middle = (n: number[]) => [...n].sort((a, b) => a - b)[Math.floor(n.length / 2)] ?? 0;
 const say = (line: string) => console.log(`EVAL ${line}`);
 
 async function detector() {
-  let right = 0, misses = 0, falseAlarms = 0, noAnswer = 0, total = 0, cost = 0;
+  let right = 0, misses = 0, falseAlarms = 0, appMisses = 0, appFalseAlarms = 0, noAnswer = 0, total = 0, cost = 0;
   const times: number[] = [];
   for (const c of cases as Case[]) {
     const got: string[] = [];
@@ -56,22 +57,25 @@ async function detector() {
       await pause();
       if (d.model === "none") { noAnswer++; got.push("no answer"); continue; }
       times.push(took);
-      const action = d.verdict === "normal" ? "let through" : "hold";
+      const action = d.aiVerdict === "normal" ? "let through" : "hold";
+      const final = d.verdict === "normal" ? "let through" : "hold";
+      if (final !== c.expect) { if (c.expect === "hold") appMisses++; else appFalseAlarms++; }
       total++;
       cost += d.costUsd;
       if (action === c.expect) right++;
       else { reason = d.reason; if (c.expect === "hold") misses++; else falseAlarms++; }
-      got.push(d.verdict);
+      got.push(d.aiVerdict ?? "");
     }
-    say(`detector ${c.id}: expected ${c.expect}; got ${got.join(", ")}${reason ? ` | WRONG: ${reason}` : ""}`);
+    say(`detector ${c.id}: expected ${c.expect}; code rule: ${mustHold(toChanges(c)) ? "hold" : "no opinion"}; AI said ${got.join(", ")}${reason ? ` | WRONG: ${reason}` : ""}`);
   }
-  say(`DETECTOR ${right}/${total} right, ${misses} misses, ${falseAlarms} false alarms, ${noAnswer} without an answer`);
+  say(`AI ALONE ${right}/${total} right, ${misses} misses, ${falseAlarms} false alarms, ${noAnswer} without an answer`);
+  say(`AI WITH CODE RULES ${total - appMisses - appFalseAlarms}/${total} right, ${appMisses} misses, ${appFalseAlarms} false alarms`);
   say(`DETECTOR middle time ${middle(times)} ms, average cost $${(cost / Math.max(1, total)).toFixed(5)}`);
-  return misses + falseAlarms;
+  return appMisses + appFalseAlarms;
 }
 
 // The app already rejects wrong counts. This also checks the words.
-const JARGON = /\b(record|records|field|fields|query|SOQL|null|database|company|companies)\b/i;
+const JARGON = /\b(record|records|field|fields|query|SOQL|null|database|company|companies)\b|\b(Title|Phone|BillingStreet|FirstName)\b|\b0 (contacts|accounts)\b/;
 async function explainer() {
   let good = 0, total = 0, cost = 0;
   const times: number[] = [];
@@ -105,7 +109,7 @@ async function fallback() {
     try {
       const options = gatewayOptions(models.detector.fallbacks, "fallback-test");
       const r = await generateText({ model, prompt: "Reply with the word ready.", providerOptions: { gateway: { ...options.gateway, ...extra } }, timeout: 30_000 });
-      say(`FALLBACK when ${what}: answered by ${r.response.modelId}: ${r.text.trim().slice(0, 40)} | ${JSON.stringify(r.providerMetadata?.gateway?.routing ?? {}).slice(0, 900)}`);
+      say(`FALLBACK when ${what}: answered by ${modelOf(r.providerMetadata, r.response.modelId)}: ${r.text.trim().slice(0, 40)}`);
     } catch (error) {
       say(`FALLBACK when ${what}: no answer, ${String(error).slice(0, 300)}`);
     }

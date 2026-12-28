@@ -4,7 +4,7 @@ import type { Changes } from "../data-api";
 import { damaged, fieldWords } from "../evidence";
 import { detectorFacts } from "./detect";
 import { explainerPrompt } from "./explainer-prompt";
-import { costOf, gatewayOptions, models } from "./models";
+import { costOf, gatewayOptions, modelOf, models } from "./models";
 
 const explanationSchema = z.object({
   explanation: z.string(),
@@ -125,7 +125,7 @@ export async function explain(
       text: answer.explanation,
       correctedQuery: answer.correctedQuery,
       by: "ai",
-      model: (await result.response).modelId,
+      model: modelOf(steps.at(-1)?.providerMetadata, (await result.response).modelId),
       costUsd,
     };
   } catch (error) {

@@ -28,6 +28,8 @@ export function evidence(changes: Changes): Evidence | null {
   const total = wiped.reduce((sum, c) => sum + c.records, 0);
   const covered = wiped.reduce((sum, c) => sum + c.recordsWithARequest, 0);
 
+  const missed = erasureRequests.length > 0 ? againstRequest(changes).missed : 0;
+
   const usual = (object: string, changeType: string, field: string) =>
     history.usual.find((u) => u.object === object && u.changeType === changeType && u.field === field);
   const unusual: string[] = [];
@@ -50,10 +52,12 @@ export function evidence(changes: Changes): Evidence | null {
     findings: [
       {
         question: "Did someone ask for it?",
-        ok: erasureRequests.length > 0 ? covered === total : total === 0,
+        ok: erasureRequests.length > 0 ? covered === total && missed === 0 : total === 0,
         answer: erasureRequests.length === 0
           ? "No. There is no request on record for this job."
-          : covered === total
+          : missed > 0
+            ? `Not fully. ${missed} of the ${erasureRequests.length} people who asked were missed.`
+            : covered === total
             ? `Yes. All ${total} are covered by a request.`
             : `Only partly. ${covered} of the ${total} records it wiped are covered by a request.`,
       },
@@ -68,5 +72,38 @@ export function evidence(changes: Changes): Evidence | null {
         answer: deals === 0 ? "No contact with an open deal lost anything by mistake." : `Yes. ${n(deals, "contact")} with an open deal lost their ${fieldWords(damaged(changes))}.`,
       },
     ],
+  };
+}
+
+// Reasons to hold that need no judgement, only counting. They win over the AI.
+// Decision: added after the evals. The AI let through an erasure that had missed
+// two of the six people, four times out of five. Small models are poor at noticing
+// what is absent, and code never is.
+// What is left for the AI is the ground between "usual" and "clearly wrong".
+export function mustHold(changes: Changes): string | null {
+  const { history, run, erasureRequests, summary } = changes;
+  const mine = summary.filter((c) => c.changedBy === run.jobName);
+  if (erasureRequests.length > 0) {
+    const { beyond, missed } = againstRequest(changes);
+    if (beyond > 0) return `The job changed ${n(beyond, "record")} that nobody asked for.`;
+    if (missed > 0) return `${missed} of the ${erasureRequests.length} people who asked to be erased were missed.`;
+    return null;
+  }
+  if (!history) return null;
+  for (const c of mine) {
+    const known = history.usual.filter((u) => u.object === c.object && u.changeType === c.changeType);
+    if (c.fields.some((f) => !known.some((u) => u.field === f))) return "The job did something it has never done before, and nobody asked for it.";
+    if (c.records > 2 * Math.max(...known.map((u) => u.most))) return "The job changed more than twice as many as on its busiest night, and nobody asked for it.";
+  }
+  return null;
+}
+
+// What the job did beyond the request, and who it missed.
+export function againstRequest({ run, erasureRequests, summary }: Changes) {
+  const mine = summary.filter((c) => c.changedBy === run.jobName);
+  const done = Math.max(0, ...mine.filter((c) => c.object === "Contact" && c.changeType === "wiped").map((c) => c.recordsWithARequest));
+  return {
+    beyond: mine.reduce((sum, c) => sum + c.records - c.recordsWithARequest, 0),
+    missed: erasureRequests.length - done,
   };
 }

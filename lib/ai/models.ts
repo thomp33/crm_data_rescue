@@ -19,6 +19,13 @@ export const gatewayOptions = (fallbacks: string[], tag: string) => ({
   },
 });
 
+// The model that really answered. After a fallback, the response still carries the
+// name of the model we asked for, so the Gateway's routing record is used instead.
+export function modelOf(metadata: Record<string, Record<string, unknown>> | undefined, asked: string) {
+  const routing = metadata?.gateway?.routing as { canonicalSlug?: string } | undefined;
+  return routing?.canonicalSlug ?? asked;
+}
+
 export function costOf(metadata: Record<string, Record<string, unknown>> | undefined) {
   const cost = Number(metadata?.gateway?.cost ?? 0);
   return Number.isFinite(cost) ? cost : 0;

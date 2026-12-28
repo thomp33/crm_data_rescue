@@ -19,7 +19,7 @@ test("messages are still written when AI is off or fails", async () => {
 test("a draft with a number that isn't in the facts is replaced", async () => {
   const says = (text: string) => new MockLanguageModelV4({
     doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify({ salesReps: text, administrator: "Please check the job." }) }],
+      content: [{ type: "text", text: JSON.stringify({ administrator: text }) }],
       finishReason: { unified: "stop", raw: "stop" },
       usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
       warnings: [],
