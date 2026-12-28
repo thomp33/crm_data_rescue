@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { GeistMono } from "geist/font/mono";
+import { Measure } from "@/components/measure";
 import "./globals.css";
 
 const themeScript = `try{var t=localStorage.getItem("theme")}catch(e){}
@@ -21,7 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* Runs before the first paint, so the page never flashes the wrong theme. */}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">{children}<Measure /></body>
     </html>
   );
 }

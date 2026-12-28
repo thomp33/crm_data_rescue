@@ -29,6 +29,8 @@ export function ProblemScreen() {
         </p>
       )}
 
+      <AtRisk />
+
       <section className="mt-8 max-w-prose" aria-live="polite">
         <h2 className="text-xl font-semibold">What happened</h2>
         <p className="mt-2 text-lg leading-relaxed" aria-busy={!explained}>
@@ -79,6 +81,37 @@ function AskedAndWiped({ asked, contacts }: { asked: number; contacts: number })
         {Array.from({ length: contacts }, (_, i) => <span key={i} className={`size-5 ${i < asked ? "bg-ink" : "border-2 border-alarm"}`} />)}
       </div>
       <p className="mt-2 text-sm text-quiet">Solid: asked to be erased. Outlined: wiped by mistake.</p>
+    </section>
+  );
+}
+
+function AtRisk() {
+  const { records } = useRun();
+  if (!records || records.accounts.length + records.contacts.length === 0) return null;
+  const rows = records.accounts
+    .map((a) => {
+      const contacts = records.contacts.filter((c) => c.accountId === a.id);
+      return { ...a, contacts: contacts.length, deals: contacts.reduce((n, c) => n + c.openDealValue, 0) };
+    })
+    .sort((a, b) => b.deals - a.deals);
+  if (rows.length === 0) return null;
+  return (
+    <section className="mt-8 max-w-xl">
+      <h2 className="text-xl font-semibold">At risk</h2>
+      <table className="mt-3 w-full border-t-2 border-ink text-left">
+        <thead className="text-sm text-quiet">
+          <tr><th scope="col" className="py-2 font-normal">Account</th><th scope="col" className="py-2 text-right font-normal">Contacts wiped</th><th scope="col" className="py-2 text-right font-normal">Open deals</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className="border-t border-rule">
+              <th scope="row" className="py-2.5 pr-3 font-semibold">{r.name}</th>
+              <td className="py-2.5 text-right tabular-nums">{r.contacts}</td>
+              <td className="py-2.5 text-right tabular-nums">{pounds(r.deals)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }
