@@ -1,41 +1,54 @@
-import { createHook, FatalError, getWorkflowMetadata, getWritable, sleep } from "workflow";
+import { createHook, FatalError, getStepMetadata, getWorkflowMetadata, getWritable, sleep } from "workflow";
 import { detect } from "@/lib/ai/detect";
+import { draftMessages, type MessageFacts } from "@/lib/ai/draft-messages";
 import { explain, restoreCounts } from "@/lib/ai/explain";
-import { DataApiError, getChanges, recordVerdict, startRun, restoreRecords } from "@/lib/data-api";
+import { acceptExtract, DataApiError, getChanges, recordVerdict, restoreRecords, startRun } from "@/lib/data-api";
 import type { RunEvent, StepId } from "@/lib/events";
 
-export type Approval = { approvedBy: string };
+export type Decision =
+  | { action: "restore"; by: string; leaveOut: string[] }
+  | { action: "let-through"; by: string; note: string };
 export const approvalToken = (workflowRunId: string) => `approval:${workflowRunId}`;
 
-// Check the extract, hold it if it looks wrong, explain, wait for a person, restore.
+// Check the extract, hold it if it looks wrong, explain, wait for a person, then act.
 //
 // Decision: this is a Workflow, not one long request, because of the wait. The
 // person may answer in a minute or tomorrow. The run uses no compute while it
 // waits, survives a crash, and stays on the release where it started.
-export async function rescueWorkflow(scenario: string) {
+export async function rescueWorkflow(scenario: string, aiOn: boolean) {
   "use workflow";
 
   const { workflowRunId } = getWorkflowMetadata();
   try {
     const runId = await landExtract(scenario);
-    const { held, recordIds, contacts, accounts } = await checkAndHold(runId);
-    if (!held) {
+    const checked = await checkAndHold(runId, aiOn);
+    if (!checked.held) {
       await finish({ type: "end", outcome: "accepted" });
       return { outcome: "accepted" as const };
     }
 
     // The approval belongs to the workflow. The AI has no way to skip it.
-    const approval = createHook<Approval>({ token: approvalToken(workflowRunId) });
-    await explainChanges(runId);
-    await waitForPerson(contacts, accounts);
+    const approval = createHook<Decision>({ token: approvalToken(workflowRunId) });
+    const explained = await explainChanges(runId, aiOn);
+    await waitForPerson(checked.contacts, checked.accounts);
 
-    const answer = await Promise.race([approval, sleep("1 day").then(() => null)]);
-    if (!answer) {
+    const decision = await Promise.race([approval, sleep("1 day").then(() => null)]);
+    if (!decision) {
       await finish({ type: "end", outcome: "expired" });
       return { outcome: "expired" as const };
     }
+    if (decision.action === "let-through") {
+      await letThrough(runId, decision.by, decision.note);
+      await finish({ type: "end", outcome: "accepted" });
+      return { outcome: "accepted" as const };
+    }
 
-    await restore(runId, recordIds, answer.approvedBy, contacts, accounts);
+    // The person can leave records out, but never add one the check didn't find.
+    const leaveOut = new Set(decision.leaveOut);
+    const recordIds = checked.recordIds.filter((id) => !leaveOut.has(id));
+    const restored = await restore(runId, recordIds, decision.by, checked.recordIds.length - recordIds.length);
+    const wiped = { contacts: checked.contacts, accounts: checked.accounts };
+    await draft({ asked: checked.asked, wiped, restored, leftOut: checked.recordIds.length - recordIds.length, ...explained }, aiOn);
     await finish({ type: "end", outcome: "restored" });
     return { outcome: "restored" as const };
   } catch (error) {
@@ -54,7 +67,9 @@ async function emit(...events: RunEvent[]) {
     writer.releaseLock();
   }
 }
-const step = (id: StepId, status: "running" | "done"): RunEvent => ({ type: "step", id, status, at: Date.now() });
+const step = (id: StepId, status: "running" | "done"): RunEvent => ({
+  type: "step", id, status, at: Date.now(), attempt: getStepMetadata().attempt,
+});
 
 // A 4xx won't get better by trying again, so stop. Anything else is retried.
 async function callApi<T>(request: Promise<T>): Promise<T> {
@@ -62,7 +77,7 @@ async function callApi<T>(request: Promise<T>): Promise<T> {
     return await request;
   } catch (error) {
     if (error instanceof DataApiError && error.status === 404) {
-      throw new FatalError("This run's data has been cleared. Run the extract again.");
+      throw new FatalError("This run's data has been cleared. Start again from the demo bar.");
     }
     if (error instanceof DataApiError && error.status < 500 && error.status !== 429) {
       throw new FatalError(error.message);
@@ -80,12 +95,13 @@ async function landExtract(scenario: string) {
   return run.id;
 }
 
-async function checkAndHold(runId: string) {
+async function checkAndHold(runId: string, aiOn: boolean) {
   "use step";
   await emit(step("check", "running"));
   const changes = await callApi(getChanges(runId));
+  await emit({ type: "landed", contacts: changes.totals?.contacts ?? null, accounts: changes.totals?.accounts ?? null });
   const started = Date.now();
-  const detection = await detect(changes);
+  const detection = await detect(changes, aiOn ? undefined : "off");
   const ms = Date.now() - started;
 
   // The database decides whether to hold, using the verdict and its own safety net.
@@ -93,8 +109,11 @@ async function checkAndHold(runId: string) {
     recordVerdict({ runId, verdict: detection.verdict, reason: detection.reason, aiCostUsd: detection.costUsd }),
   );
   const held = run.status !== "accepted";
-  const byJob = (object: string) =>
-    Math.max(0, ...changes.summary.filter((c) => c.changedBy === changes.run.jobName && c.object === object).map((c) => c.records));
+  const { jobName, jobQuery } = changes.run;
+  const count = (mine: boolean, object?: string) =>
+    changes.summary
+      .filter((c) => (c.changedBy === jobName) === mine && (!object || c.object === object))
+      .reduce((n, c) => n + c.records, 0);
 
   await emit(step("check", "done"), {
     type: "checked",
@@ -103,9 +122,12 @@ async function checkAndHold(runId: string) {
     reason: detection.reason,
     held,
     asked: changes.erasureRequests.length,
-    contactsChanged: byJob("Contact"),
-    accountsChanged: byJob("Account"),
-    jobQuery: changes.run.jobQuery,
+    contactsChanged: count(true, "Contact"),
+    accountsChanged: count(true, "Account"),
+    staffEdits: count(false),
+    jobName,
+    jobQuery,
+    canAccept: Boolean(changes.totals),
     model: detection.model,
     costUsd: detection.costUsd,
     ms,
@@ -113,20 +135,21 @@ async function checkAndHold(runId: string) {
   if (held) await emit(step("hold", "running"), step("hold", "done"));
 
   const { contacts, accounts } = restoreCounts(changes);
-  return { held, contacts, accounts, recordIds: changes.restorable.map((r) => r.id) };
+  return { held, contacts, accounts, asked: changes.erasureRequests.length, recordIds: changes.restorable.map((r) => r.id) };
 }
 
-async function explainChanges(runId: string) {
+async function explainChanges(runId: string, aiOn: boolean) {
   "use step";
   await emit(step("explain", "running"), { type: "explain-start" });
   const changes = await callApi(getChanges(runId));
   const started = Date.now();
-  const result = await explain(changes, (text) => emit({ type: "explain-text", text }));
+  const result = await explain(changes, (text) => emit({ type: "explain-text", text }), aiOn ? undefined : "off");
   await emit(
     { type: "explain-text", text: result.text },
     { type: "explained", correctedQuery: result.correctedQuery, by: result.by, model: result.model, costUsd: result.costUsd, ms: Date.now() - started },
     step("explain", "done"),
   );
+  return { explanation: result.text, correctedQuery: result.correctedQuery };
 }
 
 async function waitForPerson(contacts: number, accounts: number) {
@@ -134,17 +157,30 @@ async function waitForPerson(contacts: number, accounts: number) {
   await emit(step("approve", "running"), { type: "waiting", contacts, accounts });
 }
 
-async function restore(runId: string, recordIds: string[], approvedBy: string, contacts: number, accounts: number) {
+async function restore(runId: string, recordIds: string[], by: string, leftOut: number) {
   "use step";
-  await emit(step("approve", "done"), step("salesforce", "running"));
+  await emit(step("approve", "done"), step("commit", "running"));
+  const started = Date.now();
   // One call updates Salesforce (simulated) first, then the database. Both or neither.
-  await callApi(restoreRecords({ runId, recordIds, approvedBy }));
-  await emit(
-    step("salesforce", "done"),
-    step("reports", "running"),
-    step("reports", "done"),
-    { type: "restored", by: approvedBy, at: Date.now(), contacts, accounts },
-  );
+  if (recordIds.length > 0) await callApi(restoreRecords({ runId, recordIds, approvedBy: by }));
+  const contacts = recordIds.filter((id) => id.startsWith("003")).length;
+  const result = { contacts, accounts: recordIds.length - contacts };
+  await emit(step("commit", "done"), { type: "restored", by, at: Date.now(), ms: Date.now() - started, leftOut, ...result });
+  return result;
+}
+
+async function letThrough(runId: string, by: string, note: string) {
+  "use step";
+  await emit(step("approve", "done"));
+  await callApi(acceptExtract({ runId, approvedBy: by, note }));
+  await emit({ type: "let-through", by, at: Date.now(), note });
+}
+
+async function draft(facts: MessageFacts, aiOn: boolean) {
+  "use step";
+  await emit(step("messages", "running"));
+  const messages = await draftMessages(facts, aiOn ? undefined : "off");
+  await emit({ type: "messages", ...messages }, step("messages", "done"));
 }
 
 async function finish(event: RunEvent) {

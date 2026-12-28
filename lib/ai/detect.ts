@@ -31,9 +31,11 @@ export function detectorFacts({ run, erasureRequests, summary }: Changes) {
   };
 }
 
-// The model can be replaced in tests.
-export async function detect(changes: Changes, model: LanguageModel = models.detector.primary): Promise<Detection> {
+// The model can be replaced in tests. "off" is the demo's switch: it takes the
+// same path as a real outage.
+export async function detect(changes: Changes, model: LanguageModel | "off" = models.detector.primary): Promise<Detection> {
   try {
+    if (model === "off") throw new Error("AI switched off");
     const result = await generateText({
       model,
       instructions: detectorPrompt,

@@ -1,0 +1,149 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { letThrough } from "@/app/actions";
+import { useAlert, useRun } from "./run";
+import { both, count, link, pounds, primary, Problem, secondary } from "./ui";
+import { isWiped, Value } from "./value";
+
+export function ProblemScreen() {
+  const { id, state, error } = useRun();
+  const alert = useAlert();
+  const { checked, explained, end } = state;
+  if (!checked) return error ? null : <h1 className="display text-4xl">Checking last night&rsquo;s copy&hellip;</h1>;
+  if (!alert) return <Nothing id={id} title="There is no problem to look at" text={checked.reason} />;
+  if (!alert.open) return <Nothing id={id} title={end?.outcome === "expired" ? "Nobody decided in time" : end?.outcome === "failed" ? "This check stopped" : "This has been decided"} text={end?.message ?? "The dashboard shows where things are now."} />;
+
+  const damaged = alert.contacts + alert.accounts > 0;
+  return (
+    <>
+      <h1 className={`display text-4xl sm:text-6xl ${damaged ? "text-alarm" : ""}`}>
+        {damaged ? `${both(alert.contacts, alert.accounts)} wiped by mistake` : "Nothing looks damaged, but a person needs to check"}
+      </h1>
+      {damaged && (
+        <p className="mt-4 text-lg">
+          <strong className="font-semibold">{alert.risk} risk.</strong>{" "}
+          {alert.deals > 0 ? `${pounds(alert.deals)} of open deals have no contact details.` : "Reps can’t see these details in Salesforce."}
+        </p>
+      )}
+
+      <section className="mt-8 max-w-prose" aria-live="polite">
+        <h2 className="text-xl font-semibold">What happened</h2>
+        <p className="mt-2 text-lg leading-relaxed" aria-busy={!explained}>
+          {state.explanation || <span className="text-quiet">Working out what went wrong&hellip;</span>}
+        </p>
+        {explained && (
+          <p className="mt-2 text-sm text-quiet">
+            {explained.by === "ai" ? "Written by AI from counts. The records to restore were found by the database." : "Written without AI, from the counts of what changed."}
+          </p>
+        )}
+      </section>
+
+      <AskedAndWiped asked={checked.asked} contacts={checked.contactsChanged} />
+      <Example />
+
+      {explained?.correctedQuery && (
+        <details className="mt-8">
+          <summary className={`text-quiet ${link}`}>For your Salesforce administrator</summary>
+          <p className="mt-3 text-sm">The job used this:</p>
+          <pre className="mt-1 overflow-x-auto bg-paper p-3 font-mono text-xs">{checked.jobQuery}</pre>
+          <p className="mt-3 text-sm">AI suggests this instead. Test it before using it:</p>
+          <pre className="mt-1 overflow-x-auto bg-paper p-3 font-mono text-xs">{explained.correctedQuery}</pre>
+        </details>
+      )}
+
+      <Decide damaged={damaged} />
+    </>
+  );
+}
+
+function Nothing({ id, title, text }: { id: string; title: string; text: string }) {
+  return (
+    <>
+      <h1 className="display text-4xl">{title}</h1>
+      <p className="mt-3 max-w-prose text-lg">{text}</p>
+      <Link href={`/app/${id}`} className={`mt-6 ${secondary}`}>Back to the dashboard</Link>
+    </>
+  );
+}
+
+// One square per contact the job wiped: those who asked, then those who didn't.
+function AskedAndWiped({ asked, contacts }: { asked: number; contacts: number }) {
+  if (contacts <= asked) return null;
+  return (
+    <section className="mt-8">
+      <h2 className="text-xl font-semibold">{count(asked, "contact")} asked to be erased. The job wiped {contacts}.</h2>
+      <div aria-hidden="true" className="mt-3 flex max-w-xl flex-wrap gap-1">
+        {Array.from({ length: contacts }, (_, i) => <span key={i} className={`size-5 ${i < asked ? "bg-ink" : "border-2 border-alarm"}`} />)}
+      </div>
+      <p className="mt-2 text-sm text-quiet">Solid: asked to be erased. Outlined: wiped by mistake.</p>
+    </section>
+  );
+}
+
+function Example() {
+  const { records } = useRun();
+  const contact = records?.contacts.find((c) => c.openDealValue > 0) ?? records?.contacts[0];
+  if (!records || !contact) return null;
+  const account = records.accounts.find((a) => a.id === contact.accountId);
+  const { before, salesforce: now } = contact;
+  const name = `${before.firstName} ${before.lastName}`;
+  return (
+    <section className="mt-10 max-w-md">
+      <h2 className="text-xl font-semibold">What a sales rep sees right now</h2>
+      <dl className="mt-3 grid grid-cols-[6rem_1fr] gap-x-4 gap-y-2 border-t-4 border-ink bg-paper p-4">
+        {account && <><dt className="text-quiet">Account</dt><dd>{account.name}</dd></>}
+        <dt className="text-quiet">Contact</dt><dd><Value now={isWiped(now.lastName) ? null : name} before={name} /></dd>
+        <dt className="text-quiet">Email</dt><dd><Value now={now.email} before={before.email} /></dd>
+        <dt className="text-quiet">Phone</dt><dd><Value now={now.phone} before={before.phone} /></dd>
+        {contact.openDealValue > 0 && <><dt className="text-quiet">Open deal</dt><dd>{pounds(contact.openDealValue)}</dd></>}
+      </dl>
+    </section>
+  );
+}
+
+function Decide({ damaged }: { damaged: boolean }) {
+  const { id, state, follow } = useRun();
+  const router = useRouter();
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const ready = Boolean(state.waiting);
+  const canAccept = state.checked?.canAccept ?? false;
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    start(async () => {
+      const result = await letThrough(id, note);
+      if ("error" in result) return setProblem(result.error);
+      follow();
+      router.push(`/app/${id}/done`);
+    });
+  };
+
+  if (!ready) return <p className="mt-10 text-quiet">You can decide as soon as the explanation is ready.</p>;
+  return (
+    <section className="mt-10 border-t-2 border-ink pt-6">
+      <div className="flex flex-wrap gap-3">
+        {damaged && <Link href={`/app/${id}/fix`} className={primary}>Review the fix</Link>}
+        {!asking && <button type="button" disabled={!canAccept} onClick={() => setAsking(true)} className={secondary}>This was intended</button>}
+      </div>
+      {!canAccept && <p className="mt-3 text-sm text-quiet">&ldquo;This was intended&rdquo; needs the next version of the data API.</p>}
+      {asking && (
+        <form onSubmit={submit} className="mt-6 max-w-prose">
+          <label htmlFor="why" className="font-semibold">Why was this intended?</label>
+          <p className="text-sm text-quiet">Last night&rsquo;s copy will replace the last good one, and these records can&rsquo;t be restored from here afterwards. Your reason is kept with the decision.</p>
+          <textarea id="why" required maxLength={500} rows={3} value={note} onChange={(e) => setNote(e.target.value)} className="mt-2 w-full border border-quiet bg-paper p-3" />
+          <div className="mt-3 flex flex-wrap gap-3">
+            <button disabled={pending || !note.trim()} className={secondary}>{pending ? "Letting it through…" : "Let the changes through"}</button>
+            <button type="button" onClick={() => setAsking(false)} className={link}>Go back</button>
+          </div>
+        </form>
+      )}
+      {problem && <Problem>{problem}</Problem>}
+    </section>
+  );
+}

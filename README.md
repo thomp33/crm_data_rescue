@@ -8,12 +8,13 @@ Built as a take-home exercise. The company, its customers and every person shown
 
 ## Try it in two minutes
 
-1. Sign in with the one-click test user.
-2. Select **Run tonight's extract**. Six people asked to be erased, but the job wiped 46.
-3. Read what happened, then select **Restore 40 contacts and 3 accounts**. The six who asked stay erased.
-4. Start again and try a different night: a job that went right, or one with a hidden note telling the AI to approve it.
+1. Open the demo with the one-click test account. Last night's check has just run.
+2. Follow the alert. Six contacts asked to be erased, but the job wiped 46, and three accounts.
+3. Review the fix, leave out anyone you like, and restore the rest. The six who asked stay erased.
+4. Watch **Data flow** as you go. It shows each step as it happens, and lets you try to restore an erased person.
+5. Use **Demo controls** at the bottom for a different night, or to switch AI off.
 
-Refresh at any point. The run carries on where it was.
+Refresh at any point. The run carries on where it was. The dashboard's earlier days are sample data; today is live.
 
 ## How it works
 
@@ -36,6 +37,7 @@ flowchart LR
 | --- | --- | --- |
 | AI SDK | Decides whether the extract looks wrong, and explains why | `lib/ai` |
 | AI Gateway | One endpoint for two models, each with a fallback from another provider | `lib/ai/models.ts` |
+| Live data flow | Shows what the workflow recorded, never a timed animation | `components/data-flow.tsx` |
 | Workflows | Holds the data and waits for a person, for minutes or days | `workflows/rescue.ts` |
 | Data API | The only way into the customer's data | `aws` |
 | Rules | Who must stay erased, and what can be restored | `db/api.sql` |
@@ -46,6 +48,7 @@ flowchart LR
 - **If the AI is unsure or down, the data is held.** Nothing is overwritten.
 - **The database refuses to restore anyone who asked to be erased,** whoever or whatever asks.
 - **The AI never sees names or contact details,** only counts and the job's query.
+- **The risk level is a rule, not an AI opinion,** so the same damage always gets the same level.
 - **Every run has its own copy of the data,** so two visitors can't affect each other.
 
 ## Run it locally

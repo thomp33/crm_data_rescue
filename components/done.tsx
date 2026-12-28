@@ -1,0 +1,87 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useRun } from "./run";
+import { both, clock, count, duration, link, secondary } from "./ui";
+
+export function DoneScreen() {
+  const { id, state, error } = useRun();
+  const { restored, letThrough, checked, steps, end, messages, explained } = state;
+  if (end?.outcome === "failed" && !restored) {
+    return (
+      <>
+        <h1 className="display text-4xl">The restore stopped</h1>
+        <p className="mt-3 max-w-prose text-lg">{end.message ?? "Something went wrong."} Salesforce and your reports are as they were before.</p>
+        <Link href={`/app/${id}`} className={`mt-6 ${secondary}`}>Back to the dashboard</Link>
+      </>
+    );
+  }
+  const decided = restored ?? letThrough;
+  if (!checked || !decided) {
+    if (error) return null;
+    return steps.approve?.ended || !steps.approve
+      ? <h1 className="display text-4xl" aria-live="polite">{steps.approve?.ended ? "Restoring…" : "Loading…"}</h1>
+      : <><h1 className="display text-4xl">This still needs your decision</h1><Link href={`/app/${id}/problem`} className={`mt-6 ${secondary}`}>See what happened</Link></>;
+  }
+
+  const facts: [string, string][] = [
+    ["Decided by", `${decided.by}, ${clock(decided.at)}`],
+    ...(steps.check?.ended ? [["From found to decided", duration(decided.at - steps.check.ended)] as [string, string]] : []),
+    ...(letThrough ? [["Reason", letThrough.note] as [string, string]] : []),
+    ...(restored?.leftOut ? [["Left out", count(restored.leftOut, "record")] as [string, string]] : []),
+    ...(restored ? [["Still erased", `${checked.asked} who asked`] as [string, string]] : []),
+    ["Job", checked.jobName],
+  ];
+  return (
+    <>
+      <div aria-live="polite">
+        <h1 className="display text-4xl text-mended sm:text-6xl">{restored ? `${both(restored.contacts, restored.accounts)} restored` : "Changes let through"}</h1>
+        <ul className="mt-5 space-y-1 text-lg">
+          {restored && <li>✓ Salesforce updated</li>}
+          <li>✓ Reports updated</li>
+        </ul>
+      </div>
+
+      <section className="mt-10">
+        <h2 className="text-xl font-semibold">Record of this decision</h2>
+        <dl className="mt-3 border-t-2 border-ink">
+          {facts.map(([k, v]) => <div key={k} className="grid gap-x-4 border-b border-rule py-2.5 sm:grid-cols-[13rem_1fr]"><dt className="text-quiet">{k}</dt><dd className="[overflow-wrap:anywhere]">{v}</dd></div>)}
+        </dl>
+      </section>
+
+      {restored && (
+        <section className="mt-12" aria-live="polite">
+          <h2 className="text-xl font-semibold">Tell the people who need to know</h2>
+          <p className="mt-1 text-quiet">{messages ? `${messages.by === "ai" ? "Drafted by AI" : "Drafted without AI"}. Nothing has been sent: copy each one, check it and send it yourself.` : end ? "" : "Drafting two messages…"}</p>
+          {messages && (
+            <div className="mt-5 grid gap-6 md:grid-cols-2">
+              <Message to="Sales reps" text={messages.salesReps} />
+              <Message to="Salesforce administrator" text={messages.administrator + (explained?.correctedQuery ? `\n\nSuggested query (not tested):\n${explained.correctedQuery}` : "")} />
+            </div>
+          )}
+        </section>
+      )}
+      <Link href={`/app/${id}`} className={`mt-12 ${secondary}`}>Back to the dashboard</Link>
+    </>
+  );
+}
+
+function Message({ to, text }: { to: string; text: string }) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied("yes");
+    } catch {
+      setCopied("no");
+    }
+  }
+  return (
+    <article className="flex flex-col bg-paper p-5">
+      <h3 className="font-semibold">To: {to}</h3>
+      <p className="mt-2 flex-1 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
+      <button type="button" onClick={copy} className={`mt-4 self-start font-semibold ${link}`}>{copied === "yes" ? "Copied" : copied === "no" ? "Select the text to copy it" : "Copy message"}</button>
+    </article>
+  );
+}

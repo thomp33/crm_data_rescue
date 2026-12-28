@@ -47,7 +47,7 @@ test("shows the AI's explanation when its numbers match the data", async () => {
 test("replaces it when the numbers are wrong, or the AI is down", async () => {
   const wrong = await explain(changes, () => {}, answers(7));
   assert.equal(wrong.by, "code");
-  assert.match(wrong.text, /1 other contact and the details of 1 company/);
+  assert.match(wrong.text, /1 other contact and the details of 1 account/);
   const down = new MockLanguageModelV4({ doStream: async () => { throw new Error("down"); } });
   assert.equal((await explain(changes, () => {}, down)).by, "code");
 });

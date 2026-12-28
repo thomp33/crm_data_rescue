@@ -27,6 +27,8 @@ export type ChangeSummary = {
 // Holds no personal data, so all of it can be given to the AI.
 export type Changes = {
   run: Run;
+  // How much arrived. Missing on version 2 of the API, which also has no /accept.
+  totals?: { contacts: number; accounts: number };
   erasureRequests: string[];
   summary: ChangeSummary[];
   restorable: { object: "Contact" | "Account"; id: string; accountId: string }[];
@@ -70,5 +72,7 @@ export const recordVerdict = (input: { runId: string; verdict: Verdict; reason: 
   call<{ run: Run }>("/verdict", input);
 export const restoreRecords = (input: { runId: string; recordIds: string[]; approvedBy: string }) =>
   call<{ run: Run }>("/restore", input);
+export const acceptExtract = (input: { runId: string; approvedBy: string; note: string }) =>
+  call<{ run: Run }>("/accept", input);
 // Starts a new run with its own fresh copy of the demo data.
 export const startRun = (scenario = "faulty") => call<{ run: Run }>("/reset", { scenario });

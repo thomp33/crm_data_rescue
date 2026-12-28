@@ -39,7 +39,7 @@ export function plainExplanation(changes: Changes): string {
   if (contacts + accounts === 0) {
     return `Yesterday's job was meant to erase ${plural(stayErased, "person", "people")}. Nothing else looks damaged, so there is nothing to restore.`;
   }
-  const extra = [contacts && plural(contacts, "other contact"), accounts && `the details of ${plural(accounts, "company", "companies")}`]
+  const extra = [contacts && plural(contacts, "other contact"), accounts && `the details of ${plural(accounts, "account")}`]
     .filter(Boolean)
     .join(" and ");
   return `Yesterday's job was meant to erase ${plural(stayErased, "person", "people")}. It also wiped ${extra}. You can restore them to yesterday's values. The ${stayErased} who asked will stay erased.`;
@@ -50,28 +50,29 @@ export function plainExplanation(changes: Changes): string {
 export async function explain(
   changes: Changes,
   onText: (textSoFar: string) => Promise<void> | void,
-  model: LanguageModel = models.explainer.primary,
+  model: LanguageModel | "off" = models.explainer.primary,
 ): Promise<Explanation> {
   const counts = restoreCounts(changes);
   try {
+    if (model === "off") throw new Error("AI switched off");
     const agent = new ToolLoopAgent({
       model,
       instructions: explainerPrompt,
       tools: {
         getChanges: tool({
-          description: "What the job was asked to do, the query it used, what it changed, and what can be restored for each company.",
+          description: "What the job was asked to do, the query it used, what it changed, and what can be restored for each account.",
           inputSchema: z.object({}),
           execute: async () => {
-            const companies = new Map<string, { contactsToRestore: number; companyDetailsToRestore: boolean }>();
+            const perAccount = new Map<string, { contactsToRestore: number; accountDetailsToRestore: boolean }>();
             for (const r of changes.restorable) {
-              const c = companies.get(r.accountId) ?? { contactsToRestore: 0, companyDetailsToRestore: false };
+              const c = perAccount.get(r.accountId) ?? { contactsToRestore: 0, accountDetailsToRestore: false };
               if (r.object === "Contact") c.contactsToRestore += 1;
-              else c.companyDetailsToRestore = true;
-              companies.set(r.accountId, c);
+              else c.accountDetailsToRestore = true;
+              perAccount.set(r.accountId, c);
             }
             return {
               ...detectorFacts(changes),
-              canBeRestored: { contacts: counts.contacts, accounts: counts.accounts, byCompany: [...companies.values()] },
+              canBeRestored: { contacts: counts.contacts, accounts: counts.accounts, byAccount: [...perAccount.values()] },
             };
           },
         }),

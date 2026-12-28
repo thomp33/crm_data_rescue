@@ -9,6 +9,20 @@
   --quiet: #51626d;
   --alarm: #a8321f;
   --mended: #0b6b57;
+  --bar: #8296a2;
+  color-scheme: light;
+}
+/* Night is chosen by the button, or by the device until someone presses it. */
+[data-theme="dark"] {
+  --paper: #18242c;
+  --bench: #0d161b;
+  --rule: #33444f;
+  --ink: #e6edf0;
+  --quiet: #a3b4be;
+  --alarm: #f39480;
+  --mended: #58c9ab;
+  --bar: #6d818d;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -19,6 +33,7 @@
   --color-quiet: var(--quiet);
   --color-alarm: var(--alarm);
   --color-mended: var(--mended);
+  --color-bar: var(--bar);
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
@@ -63,8 +78,29 @@ body {
   transform: scaleX(1);
 }
 
+dialog::backdrop {
+  background: rgb(8 14 18 / 0.6);
+}
+
+/* Data moving along a line of the live data flow. */
+.flow {
+  stroke-dasharray: 5 7;
+  animation: flow 700ms linear infinite;
+}
+.flow[data-back="true"] {
+  animation-direction: reverse;
+}
+@keyframes flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .value::after {
     transition: none;
+  }
+  .flow {
+    animation: none;
   }
 }
