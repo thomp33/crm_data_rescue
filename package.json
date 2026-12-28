@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test 'lib/**/*.test.ts'",
-    "evals": "tsx evals/run.ts"
+    "evals": "tsx evals/run.ts",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^6.0.0",

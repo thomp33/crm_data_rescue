@@ -1,0 +1,43 @@
+# Runs on every push. No secrets here: the database is thrown away after each run.
+# The AI evals are left out on purpose. They make real, paid calls, and their answers vary,
+# so they are run by hand before a release: npm run evals
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck
+
+  data-rules:
+    name: Data rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: local-only }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres:local-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: aws/package-lock.json }
+      - run: for f in schema seed api; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "db/$f.sql"; done
+      - run: npm ci
+        working-directory: aws
+      - run: npm test
+        working-directory: aws
