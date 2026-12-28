@@ -133,7 +133,7 @@ function brief(state: RunState, refusal: Refusal) {
     ],
     beyond: [
       { label: "A person decides, not the AI", done: Boolean(decided), note: "The workflow stops until you answer" },
-      { label: "The rule holds even if the screen is bypassed", done: Boolean(refusal), note: refusal ? `Refused by the database in ${duration(refusal.ms)}` : "Use the button below" },
+      { label: "The rule holds even if the screen is bypassed", done: Boolean(refusal), note: refusal ? `Refused by the database in ${duration(refusal.ms)}` : "Use the button above" },
       { label: "Works when AI is down", done: checked?.model === "none", note: checked?.model === "none" ? "The copy was held without AI" : "Untick AI in the demo controls" },
     ],
   };
