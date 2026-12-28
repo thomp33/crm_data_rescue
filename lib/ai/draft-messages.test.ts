@@ -12,6 +12,19 @@ test("messages are still written when AI is off or fails", async () => {
     assert.equal(m.by, "code");
     assert.match(m.salesReps, /wiped the details of 2 contacts and 3 accounts .* restored 1 contact and 3 accounts/);
     assert.match(m.administrator, /also wiped 2 contacts and 3 accounts/);
-    assert.doesNotMatch(m.administrator, /attached/);
+    assert.doesNotMatch(m.administrator, /suggested query/);
   }
+});
+
+test("a draft with a number that isn't in the facts is replaced", async () => {
+  const says = (text: string) => new MockLanguageModelV4({
+    doGenerate: async () => ({
+      content: [{ type: "text", text: JSON.stringify({ salesReps: text, administrator: "Please check the job." }) }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+      warnings: [],
+    }),
+  });
+  assert.equal((await draftMessages(facts, says("2 contacts were wiped by mistake."))).by, "ai");
+  assert.equal((await draftMessages(facts, says("8 contacts were wiped by mistake."))).by, "code");
 });
