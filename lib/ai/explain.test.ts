@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import type { Changes } from "../data-api";
-import { explain } from "./explain";
+import { explain, tidy } from "./explain";
 
 const changes = {
   run: { id: "r1", jobName: "job", jobQuery: "SELECT Id FROM Contact" },
@@ -50,4 +50,10 @@ test("replaces it when the numbers are wrong, or the AI is down", async () => {
   assert.match(wrong.text, /1 other contact and the details of 1 account/);
   const down = new MockLanguageModelV4({ doStream: async () => { throw new Error("down"); } });
   assert.equal((await explain(changes, () => {}, down)).by, "code");
+});
+
+test("zeros are left out of the sentence, and real numbers are kept", () => {
+  assert.equal(tidy("I suggest restoring 20 contacts and 0 accounts."), "I suggest restoring 20 contacts.");
+  assert.equal(tidy("I suggest restoring 0 contacts and restoring 3 accounts; the 6 stay."), "I suggest restoring 3 accounts; the 6 stay.");
+  assert.equal(tidy("restoring 40 contacts and 3 accounts, 10 accounts and 20 contacts"), "restoring 40 contacts and 3 accounts, 10 accounts and 20 contacts");
 });

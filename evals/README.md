@@ -1,0 +1,29 @@
+# Does the AI get it right?
+
+12 kinds of night in `cases.json`, each tried 5 times with real calls: `npm run evals`. It needs AI Gateway access. On the free credit, the pause between calls keeps it under the rate limit.
+
+A **miss** is bad data let through. A **false alarm** is a good night held for a person. Misses matter more.
+
+## Results, 28 December 2026
+
+| Run | AI alone | AI with the code rules |
+| --- | --- | --- |
+| 1. First version, 10 cases | 41 of 49, 8 misses | not measured |
+| 2. After the code rules | 58 of 60, 2 misses | 60 of 60 |
+| 3. Same rules, plain field names | 56 of 60, 2 misses, 2 false alarms | 58 of 60, no misses, 2 false alarms |
+
+Checks take about 1.2 seconds and cost $0.0003 each.
+
+Explanations: the numbers are checked in code. Wording was good in 7 of 9 tries, then 6 of 9 with stricter checks. The rest used a technical word or mentioned a zero. Zeros are now removed in code.
+
+Fallback: with the main model broken, or its provider shut off, Google's model answered both times.
+
+## What run 1 taught us
+
+The AI is good at "does this look odd?" and poor at noticing what is missing. It let through an erasure that had skipped two of the six people, four times out of five. So `mustHold` in `lib/evidence.ts` now decides anything that only needs counting.
+
+## Read these results with care
+
+- The rules were written after seeing run 1, and runs 2 and 3 use the same cases. New kinds of mistake will do worse.
+- On these 12 cases, the code rules alone would also have given every right answer. The AI earns its place by explaining what happened, reading the job's instructions, and judging what no rule covers. That last part needs harder cases to prove.
+- The nights are invented. The real test is to watch a customer's jobs without holding anything.

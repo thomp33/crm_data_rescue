@@ -52,6 +52,10 @@ export function plainExplanation(changes: Changes): string {
   return `Yesterday's job was meant to erase ${plural(stayErased, "person", "people")}. It also wiped ${extra}. You can restore them to yesterday's values. The ${stayErased} who asked will stay erased.`;
 }
 
+// "20 contacts and 0 accounts" is right but reads like a machine wrote it.
+export const tidy = (text: string) =>
+  text.replace(/ and (?:restoring )?0 (?:accounts|contacts)\b/g, "").replace(/\b0 (?:accounts|contacts) and (?:restoring )?(?=\d)/g, "");
+
 // Decision: the agent can look but not touch. It has two read-only tools and no
 // way to restore, so a wrong answer can mislead a person but never change data.
 export async function explain(
@@ -109,7 +113,7 @@ export async function explain(
       // Send a few words at a time, not every letter.
       if (text.length - shown.length > 24) {
         shown = text;
-        await onText(text);
+        await onText(tidy(text));
       }
     }
 
@@ -127,7 +131,7 @@ export async function explain(
       return { text: plainExplanation(changes), correctedQuery: null, by: "code", model: "none", costUsd };
     }
     return {
-      text: answer.explanation,
+      text: tidy(answer.explanation),
       correctedQuery: answer.correctedQuery,
       by: "ai",
       model: modelOf(steps.at(-1)?.providerMetadata, (await result.response).modelId),
