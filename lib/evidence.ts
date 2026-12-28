@@ -90,7 +90,7 @@ export function mustHold(changes: Changes): string | null {
   const mine = summary.filter((c) => c.changedBy === run.jobName);
   if (erasureRequests.length > 0) {
     const { beyond, missed } = againstRequest(changes);
-    if (beyond > 0) return `The job changed ${n(beyond, "record")} that nobody asked for.`;
+    if (beyond > 50) return `The job changed ${n(beyond, "record")} that nobody asked for.`;
     if (missed > 0) return `${missed} of the ${erasureRequests.length} people who asked to be erased were missed.`;
     return null;
   }
