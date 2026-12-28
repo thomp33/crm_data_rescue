@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test 'lib/**/*.test.ts'"
+    "test": "tsx --test 'lib/**/*.test.ts'",
+    "evals": "tsx evals/run.ts"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^6.0.0",
