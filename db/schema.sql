@@ -36,6 +36,7 @@ create table runs (
   verdict_reason text,
   decided_by     text,
   decided_at     timestamptz,
+  decision_note  text,
   restored_ids   text[] not null default '{}',
   ai_cost_usd    numeric(10, 6) not null default 0,
   created_at     timestamptz not null default now()

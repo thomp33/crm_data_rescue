@@ -7,6 +7,7 @@
 //   GET  /records?run=ID   before and after values for the console; never for the AI
 //   POST /verdict          record the AI's verdict: hold the extract or let it through
 //   POST /restore          restore approved records
+//   POST /accept           let a held extract through, with a reason
 //   POST /reset            start a new run with fresh data
 //
 // Decision: the rules (who must stay erased, what can be restored) are in
@@ -53,6 +54,7 @@ const publicRun = (r) => ({
   verdictReason: r.verdict_reason,
   decidedBy: r.decided_by,
   decidedAt: r.decided_at,
+  decisionNote: r.decision_note,
   restoredIds: r.restored_ids,
   aiCostUsd: Number(r.ai_cost_usd),
 });
@@ -77,8 +79,12 @@ const routes = {
     const erased = await db().query("select contact_id from rescue.erasure_requests where run_id = $1 order by 1", [run.id]);
     const restorable = await db().query(
       `select object, record_id as id, account_id as "accountId" from rescue.restorable_records where run_id = $1 order by 1, 2`, [run.id]);
+    const totals = await db().query(
+      `select (select count(*)::int from rescue.incoming_contacts where run_id = $1) as contacts,
+              (select count(*)::int from rescue.incoming_accounts where run_id = $1) as accounts`, [run.id]);
     return {
       run,
+      totals: totals.rows[0],
       erasureRequests: erased.rows.map((r) => r.contact_id),
       summary: summary.rows,
       restorable: restorable.rows,
@@ -129,6 +135,14 @@ const routes = {
       && b.recordIds.every((id) => typeof id === "string" && RECORD_ID.test(id)), "recordIds must be a list of record IDs");
     check(isText(b.approvedBy, 100), "approvedBy is required");
     const { rows } = await db().query("select * from rescue.restore_records($1, $2, $3)", [b.runId, b.recordIds, b.approvedBy]);
+    return { run: publicRun(rows[0]) };
+  },
+
+  "POST /accept": async (b) => {
+    check(UUID.test(b.runId), "runId must be a run ID");
+    check(isText(b.approvedBy, 100), "approvedBy is required");
+    check(isText(b.note, 500), "note is required, up to 500 characters");
+    const { rows } = await db().query("select * from rescue.accept_extract($1, $2, $3)", [b.runId, b.approvedBy, b.note]);
     return { run: publicRun(rows[0]) };
   },
 

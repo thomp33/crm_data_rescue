@@ -138,4 +138,33 @@ begin
 end;
 $$;
 
+-- For when the AI held something that was meant to happen. A person lets the
+-- extract through as it is, and says why.
+create or replace function accept_extract(p_run uuid, p_by text, p_note text)
+returns runs
+language plpgsql set search_path = rescue as $$
+declare
+  v_run runs;
+begin
+  select * into v_run from runs where id = p_run for update;
+  if not found then
+    raise exception 'This run no longer exists' using errcode = 'DR404';
+  end if;
+  -- Running it twice changes nothing.
+  if v_run.status = 'accepted' and v_run.decided_by is not null then
+    return v_run;
+  end if;
+  if v_run.status <> 'held' then
+    raise exception 'Only a held extract can be let through' using errcode = 'DR409';
+  end if;
+
+  perform accept_incoming(p_run, '{}');
+  update runs
+  set status = 'accepted', decided_by = p_by, decided_at = now(), decision_note = p_note
+  where id = p_run
+  returning * into v_run;
+  return v_run;
+end;
+$$;
+
 commit;

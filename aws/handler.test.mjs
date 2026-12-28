@@ -29,6 +29,7 @@ test("changes: right counts and no personal data", async () => {
   assert.equal(r.restorable.filter((x) => x.object === "Contact").length, 40);
   assert.equal(r.restorable.filter((x) => x.object === "Account").length, 3);
   assert.equal(r.erasureRequests.length, 6);
+  assert.deepEqual(r.totals, { contacts: 400, accounts: 60 });
   assert.deepEqual(r.summary.find((x) => x.changedBy === "GDPR erasure job" && x.object === "Contact"), {
     changedBy: "GDPR erasure job", object: "Contact", changeType: "wiped", records: 46, recordsWithARequest: 6,
     fields: ["Email", "FirstName", "LastName", "Phone"],
@@ -130,6 +131,18 @@ test("two people using the demo at once don't affect each other", async () => {
   assert.equal((await call("GET", "/changes")).restorable.length, 43, "my run is untouched");
   assert.equal((await call("GET", "/changes", undefined, theirs.id)).restorable.length, 0);
   assert.equal((await call("POST", "/restore", { runId: mineFirst.id, recordIds: ids, approvedBy: "me" })).run.restoredIds.length, 43);
+});
+
+test("a person can let a held extract through, with a reason, once", async () => {
+  const accept = (body) => call("POST", "/accept", { runId: run.id, approvedBy: "sales.ops", ...body });
+  assert.equal((await accept({ note: "intended" })).status, 409, "only when held");
+  await hold(run.id);
+  assert.equal((await accept({})).status, 400, "a reason is required");
+  const r = await accept({ note: "The account is closing" });
+  assert.equal(r.run.status, "accepted");
+  assert.equal(r.run.decisionNote, "The account is closing");
+  assert.equal(await wiped("current_contacts"), 46);
+  assert.deepEqual((await accept({ note: "again" })).run, r.run);
 });
 
 test("bad input gives a clear 4xx", async () => {
