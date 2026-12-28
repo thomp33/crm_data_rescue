@@ -49,6 +49,7 @@ flowchart LR
 - **The database refuses to restore anyone who asked to be erased,** whoever or whatever asks.
 - **The AI never sees names or contact details,** only counts and the job's query.
 - **It works without a request.** Most jobs run with nobody asking. Each one is compared with its own earlier nights, so a usual number of an unusual change is still caught.
+- **Code has the final say on anything that only needs counting.** The first evals found the AI missing 8 of 49. Rules now catch those, and the AI judges what is in between.
 - **The risk level is a rule, not an AI opinion,** so the same damage always gets the same level.
 - **Every run has its own copy of the data,** so two visitors can't affect each other.
 
@@ -61,4 +62,4 @@ You need Node.js 22 or later and a Postgres database.
 3. Copy `.env.example` to `.env.local` and fill it in.
 4. `npm install`, then `npm run dev`.
 
-`npm test` checks the code around the AI. `cd aws && npm test` checks the data rules against a real Postgres.
+`npm test` checks the code around the AI. `npm run evals` tests the AI itself on 12 kinds of night, with real calls. `cd aws && npm test` checks the data rules against a real Postgres.

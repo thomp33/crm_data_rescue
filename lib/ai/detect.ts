@@ -1,7 +1,7 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Changes, ChangeSummary } from "../data-api";
-import { againstRequest, mustHold } from "../evidence";
+import { againstRequest, mustHold, plainName } from "../evidence";
 import { detectorPrompt } from "./detector-prompt";
 import { costOf, gatewayOptions, modelOf, models } from "./models";
 
@@ -19,11 +19,11 @@ export type Detection = z.infer<typeof detectionSchema> & { model: string; costU
 // count. Listed together, a small model blamed the job for ordinary edits.
 export function detectorFacts(changes: Changes) {
   const { run, erasureRequests, summary, history, contactsWithOpenDeals } = changes;
-  const describe = (c: ChangeSummary) => ({ what: c.object, change: c.changeType, howMany: c.records, details: c.fields });
+  const describe = (c: ChangeSummary) => ({ what: c.object, change: c.changeType, howMany: c.records, details: c.fields.map(plainName) });
   // Code works out what is new for this job. In the evals, the AI overlooked it.
   const neverBefore = (c: ChangeSummary) => {
     const fields = c.fields.filter((f) => !history?.usual.some((u) => u.object === c.object && u.changeType === c.changeType && u.field === f));
-    return history && fields.length > 0 ? { neverDoneByThisJobBefore: fields } : {};
+    return history && fields.length > 0 ? { neverDoneByThisJobBefore: fields.map(plainName) } : {};
   };
   return {
     request: erasureRequests.length > 0
@@ -39,7 +39,7 @@ export function detectorFacts(changes: Changes) {
     ...(history && {
       sameJobOnEarlierNights: {
         nights: history.nights,
-        usuallyChanged: history.usual.map((u) => ({ what: u.object, change: u.changeType, detail: u.field, nights: u.nights, fewest: u.fewest, most: u.most })),
+        usuallyChanged: history.usual.map((u) => ({ what: u.object, change: u.changeType, detail: plainName(u.field), nights: u.nights, fewest: u.fewest, most: u.most })),
       },
     }),
     ...(contactsWithOpenDeals !== undefined && { contactsWithOpenDealsWhoLostDetailsNobodyAskedToErase: contactsWithOpenDeals }),

@@ -79,7 +79,12 @@ export async function explain(
             }
             return {
               ...detectorFacts(changes),
-              canBeRestored: { contacts: counts.contacts, accounts: counts.accounts, byAccount: [...perAccount.values()] },
+              canBeRestored: {
+                ...(counts.contacts > 0 && { contacts: counts.contacts }),
+                ...(counts.accounts > 0 && { accounts: counts.accounts }),
+                byAccount: [...perAccount.values()],
+                anythingNotListed: "nothing to restore",
+              },
             };
           },
         }),

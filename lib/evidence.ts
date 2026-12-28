@@ -8,6 +8,11 @@ export type Evidence = { findings: Finding[]; nights: number };
 const WORDS: Record<string, string> = {
   FirstName: "name", LastName: "name", Email: "email", Phone: "phone number", Title: "job title", BillingStreet: "address",
 };
+// One detail in everyday words. The AI gets these too: given "BillingStreet", it
+// repeated it to the sales manager whatever the prompt said.
+export const plainName = (field: string) =>
+  field === "FirstName" ? "first name" : field === "LastName" ? "last name" : (WORDS[field] ?? field);
+
 export function fieldWords(fields: string[]) {
   const words = [...new Set(fields.map((f) => WORDS[f] ?? f))];
   return words.length > 2 ? "details" : words.join(" and ");
