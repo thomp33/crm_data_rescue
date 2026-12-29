@@ -64,4 +64,6 @@ You need Node.js 22 or later and a Postgres database.
 
 `npm test` checks the code around the AI. `npm run evals` tests the AI itself on 12 kinds of night, with real calls. `cd aws && npm test` checks the data rules against a real Postgres.
 
+**See it in the data:** open the demo, then run the two read-only queries in `db/show` before and after a restore. They compare the last good copy, last night's copy and Salesforce.
+
 **On every push,** GitHub Actions runs both sets of tests, the linter and the type check (`.github/workflows/checks.yml`). Vercel runs `npm test` before it builds, so a failing test stops the release and the live site stays as it was. The evals are run by hand, because they make paid calls.
