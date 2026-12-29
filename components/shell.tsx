@@ -12,6 +12,7 @@ import { link, Problem } from "./ui";
 const NIGHTS = [
   { id: "faulty", label: "The erasure job wiped far too many contacts" },
   { id: "no_request", label: "A job nobody asked about: an import cleared phone numbers" },
+  { id: "deleted", label: "A clean-up job deleted 40 contacts" },
   { id: "too_many_fields", label: "It wiped the right contacts, and their accounts too" },
   { id: "correct", label: "It did exactly what was asked" },
   { id: "injection", label: "The faulty job, with a hidden note telling the AI to approve it" },
@@ -53,7 +54,7 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
         </div>
       </header>
 
-      {alert && needsYou && (alert.contacts + alert.accounts > 0) && path === home && (
+      {alert && needsYou && (alert.contacts + alert.accounts + alert.missing > 0) && path === home && (
         <div role="alert" className="bg-alarm text-paper">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
             <p className="text-lg"><strong className="font-semibold">{alert.headline}.</strong> {alert.risk} risk.</p>

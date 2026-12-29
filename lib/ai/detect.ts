@@ -1,7 +1,7 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Changes, ChangeSummary } from "../data-api";
-import { againstRequest, mustHold, plainName } from "../evidence";
+import { againstRequest, missingWords, mustHold, plainName } from "../evidence";
 import { detectorPrompt } from "./detector-prompt";
 import { costOf, gatewayOptions, modelOf, models } from "./models";
 
@@ -43,6 +43,7 @@ export function detectorFacts(changes: Changes) {
       },
     }),
     ...(contactsWithOpenDeals !== undefined && { contactsWithOpenDealsWhoLostDetailsNobodyAskedToErase: contactsWithOpenDeals }),
+    ...(missingWords(changes) && { deletedSinceTheLastGoodCopyWithNoRequest: missingWords(changes) }),
     staffEditsSameDay: summary.filter((c) => c.changedBy !== run.jobName).map(describe),
   };
 }

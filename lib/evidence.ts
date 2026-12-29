@@ -25,6 +25,13 @@ export function damaged(changes: Changes, object: "Contact" | "Account" = "Conta
 
 const n = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+const isOne = ({ missing }: Changes) => (missing?.contacts ?? 0) + (missing?.accounts ?? 0) === 1;
+// "40 contacts and 1 account", or nothing. Only those nobody asked for.
+export function missingWords({ missing }: Changes) {
+  if (!missing) return "";
+  return [missing.contacts && n(missing.contacts, "contact"), missing.accounts && n(missing.accounts, "account")].filter(Boolean).join(" and ");
+}
+
 export function evidence(changes: Changes): Evidence | null {
   const { history, run, erasureRequests, summary } = changes;
   if (!history) return null;
@@ -32,6 +39,8 @@ export function evidence(changes: Changes): Evidence | null {
   const wiped = mine.filter((c) => c.changeType === "wiped");
   const total = wiped.reduce((sum, c) => sum + c.records, 0);
   const covered = wiped.reduce((sum, c) => sum + c.recordsWithARequest, 0);
+
+  const gone = missingWords(changes);
 
   const missed = erasureRequests.length > 0 ? againstRequest(changes).missed : 0;
 
@@ -47,18 +56,20 @@ export function evidence(changes: Changes): Evidence | null {
       if (c.records > most) unusual.push(`It ${did(c.fields)}. The most in one night was ${most}.`);
     }
   }
+  if (gone) unusual.push(`${gone} ${isOne(changes) ? "is" : "are"} no longer in Salesforce.`);
   const habits = [...new Map(history.usual.map((u) => [`${u.object}${u.changeType}`, u])).values()]
     .map((u) => `${u.changeType === "wiped" ? "clears" : "changes"} the ${fieldWords(history.usual.filter((x) => x.object === u.object && x.changeType === u.changeType).map((x) => x.field))} of ${u.fewest} to ${u.most} ${u.object.toLowerCase()}s`)
     .join(" and ");
 
   const deals = changes.contactsWithOpenDeals ?? 0;
+  const dealsGone = changes.missing?.withOpenDeals ?? 0;
   return {
     nights: history.nights,
     findings: [
       {
         question: "Did someone ask for it?",
-        ok: erasureRequests.length > 0 ? covered === total && missed === 0 : total === 0,
-        answer: erasureRequests.length === 0
+        ok: !gone && (erasureRequests.length > 0 ? covered === total && missed === 0 : total === 0),
+        answer: gone ? `No. Nobody asked for ${gone} to be deleted.` : erasureRequests.length === 0
           ? "No. There is no request on record for this job."
           : missed > 0
             ? `Not fully. ${missed} of the ${erasureRequests.length} people who asked were missed.`
@@ -69,12 +80,12 @@ export function evidence(changes: Changes): Evidence | null {
       {
         question: "Is it normal for this job?",
         ok: unusual.length === 0,
-        answer: `${unusual.length === 0 ? "Yes." : `No. ${unusual.join(" ")}`} It usually ${habits}.`,
+        answer: `${unusual.length === 0 ? "Yes." : `No. ${unusual.join(" ")}`} ${habits ? `It usually ${habits}.` : "There are no earlier nights of this job to compare with."}`,
       },
       {
         question: "Would it hurt the business, whoever asked?",
-        ok: deals === 0,
-        answer: deals === 0 ? "No contact with an open deal lost anything by mistake." : `Yes. ${n(deals, "contact")} with an open deal lost their ${fieldWords(damaged(changes))}.`,
+        ok: deals + dealsGone === 0,
+        answer: dealsGone > 0 ? `Yes. ${n(dealsGone, "contact")} with an open deal ${dealsGone === 1 ? "is" : "are"} gone.` : deals === 0 ? "No contact with an open deal lost anything by mistake." : `Yes. ${n(deals, "contact")} with an open deal lost their ${fieldWords(damaged(changes))}.`,
       },
     ],
   };
@@ -88,6 +99,11 @@ export function evidence(changes: Changes): Evidence | null {
 export function mustHold(changes: Changes): string | null {
   const { history, run, erasureRequests, summary } = changes;
   const mine = summary.filter((c) => c.changedBy === run.jobName);
+  // The database has the same rule, so this can't be skipped by changing the app.
+  const { missing } = changes;
+  if (missing && (missing.accounts > 0 || missing.withOpenDeals > 0 || missing.contacts > 5)) {
+    return `${missingWords(changes)} ${isOne(changes) ? "is" : "are"} no longer in Salesforce, and nobody asked for that.`;
+  }
   if (erasureRequests.length > 0) {
     const { beyond, missed } = againstRequest(changes);
     if (beyond > 0) return `The job changed ${n(beyond, "record")} that nobody asked for.`;
@@ -104,11 +120,11 @@ export function mustHold(changes: Changes): string | null {
 }
 
 // What the job did beyond the request, and who it missed.
-export function againstRequest({ run, erasureRequests, summary }: Changes) {
+export function againstRequest({ run, erasureRequests, summary, missing }: Changes) {
   const mine = summary.filter((c) => c.changedBy === run.jobName);
   const done = Math.max(0, ...mine.filter((c) => c.object === "Contact" && c.changeType === "wiped").map((c) => c.recordsWithARequest));
   return {
     beyond: mine.reduce((sum, c) => sum + c.records - c.recordsWithARequest, 0),
-    missed: erasureRequests.length - done,
+    missed: erasureRequests.length - done - (missing?.askedFor ?? 0), // Deleting someone erases them too.
   };
 }

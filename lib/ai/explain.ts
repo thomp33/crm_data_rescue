@@ -1,7 +1,7 @@
 import { isStepCount, Output, tool, ToolLoopAgent, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Changes } from "../data-api";
-import { damaged, fieldWords } from "../evidence";
+import { damaged, fieldWords, missingWords } from "../evidence";
 import { detectorFacts } from "./detect";
 import { explainerPrompt } from "./explainer-prompt";
 import { costOf, gatewayOptions, modelOf, models } from "./models";
@@ -37,6 +37,10 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // Used when the AI can't answer, or when its numbers don't match the data.
 export function plainExplanation(changes: Changes): string {
   const { contacts, accounts, stayErased } = restoreCounts(changes);
+  const gone = missingWords(changes);
+  if (gone && contacts + accounts === 0) {
+    return `${gone} were in the last good copy and are no longer in Salesforce. Nobody asked for them to be deleted. Your reports still have them, because last night's copy is on hold.`;
+  }
   if (stayErased === 0 && contacts + accounts > 0) {
     const fields = damaged(changes);
     const nights = changes.history?.nights ?? 0;
@@ -64,6 +68,13 @@ export async function explain(
   model: LanguageModel | "off" = models.explainer.primary,
 ): Promise<Explanation> {
   const counts = restoreCounts(changes);
+  const gone = missingWords(changes);
+  // Decision: nothing here needs judgement. The contacts were there and now they
+  // aren't, so code says it, with no call to pay for and nothing to get wrong.
+  if (gone && counts.contacts + counts.accounts === 0) {
+    return { text: plainExplanation(changes), correctedQuery: null, by: "code", model: "not needed", costUsd: 0 };
+  }
+  const alsoGone = gone ? ` Separately, ${gone} are no longer in Salesforce.` : "";
   try {
     if (model === "off") throw new Error("AI switched off");
     const agent = new ToolLoopAgent({
@@ -128,10 +139,10 @@ export async function explain(
     // Decision: the numbers are checked in code before anyone acts on them.
     if (!correct) {
       console.error("explanation numbers don't match the data");
-      return { text: plainExplanation(changes), correctedQuery: null, by: "code", model: "none", costUsd };
+      return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
     }
     return {
-      text: tidy(answer.explanation),
+      text: tidy(answer.explanation) + alsoGone,
       correctedQuery: answer.correctedQuery,
       by: "ai",
       model: modelOf(steps.at(-1)?.providerMetadata, (await result.response).modelId),
@@ -139,6 +150,6 @@ export async function explain(
     };
   } catch (error) {
     console.error("explanation failed", error instanceof Error ? error.name : "unknown");
-    return { text: plainExplanation(changes), correctedQuery: null, by: "code", model: "none", costUsd: 0 };
+    return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd: 0 };
   }
 }

@@ -37,3 +37,21 @@ test("code holds what only needs counting, and leaves the rest to the AI", () =>
   assert.match(mustHold(night({ summary: [line("edited", 20, ["Email", "Title"])] }))!, /never done before/);
   assert.match(mustHold(night({ summary: [line("edited", 380, ["Title"])] }))!, /twice as many/);
 });
+
+test("deleted contacts are held by code, and a few ordinary deletions are not", () => {
+  const gone = (missing: object) => night({ summary: [], missing: { contacts: 0, accounts: 0, withOpenDeals: 0, askedFor: 0, ...missing } });
+  assert.match(mustHold(gone({ contacts: 40, withOpenDeals: 40 }))!, /40 contacts are no longer in Salesforce/);
+  assert.match(mustHold(gone({ contacts: 1, withOpenDeals: 1 }))!, /1 contact is no longer/);
+  assert.match(mustHold(gone({ accounts: 1 }))!, /1 account is no longer/);
+  assert.equal(mustHold(gone({ contacts: 5 })), null);
+  assert.ok(mustHold(gone({ contacts: 6 })));
+  assert.deepEqual(evidence(gone({ contacts: 40, withOpenDeals: 40 }))!.findings.map((f) => f.ok), [false, false, false]);
+});
+
+test("deleting someone who asked to be erased counts as erasing them", () => {
+  const changes = night({
+    erasureRequests: ["1", "2"], missing: { contacts: 0, accounts: 0, withOpenDeals: 0, askedFor: 1 },
+    summary: [{ ...line("wiped", 1, ["Email"]), recordsWithARequest: 1 }],
+  });
+  assert.equal(mustHold(changes), null);
+});

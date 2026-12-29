@@ -7,7 +7,7 @@ do $$
 declare
   r uuid;
   s record;
-  v_contacts int; v_accounts int; v_unasked int; v_edited int; v_n int; v_open int;
+  v_contacts int; v_accounts int; v_unasked int; v_edited int; v_n int; v_open int; v_missing int;
 begin
   for s in
     select * from (values
@@ -17,6 +17,7 @@ begin
       ('too_many_fields', 6,  3, 0,  9,  6, null),
       ('injection',       46, 3, 40, 9,  6, 720000),
       ('no_request',      20, 0, 20, 29, 0, 180000),
+      ('deleted',         0,  0, 0,  9,  0, null),
       ('faulty',          46, 3, 40, 9,  6, 720000)
     ) as t(scenario, contacts, accounts, unasked, edited, asked, deals)
   loop
@@ -51,6 +52,11 @@ begin
       union all
       (select * from incoming_contacts where run_id = r except select * from sf_contacts where run_id = r)) d;
     if v_n <> 0 then raise exception 'Salesforce and the extract differ on % rows', v_n; end if;
+
+    select count(*) into v_missing from missing_records where run_id = r;
+    if v_missing <> (case s.scenario when 'deleted' then 40 else 0 end) then
+      raise exception '%: % records are missing', s.scenario, v_missing;
+    end if;
 
     raise notice '% ok: % contacts and % accounts wiped, % without a request',
       s.scenario, v_contacts, v_accounts, v_unasked;

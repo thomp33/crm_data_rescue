@@ -17,15 +17,16 @@ export function ProblemScreen() {
   if (!alert.open) return <Nothing id={id} title={end?.outcome === "expired" ? "Nobody decided in time" : end?.outcome === "failed" ? "This check stopped" : "This has been decided"} text={end?.message ?? "The dashboard shows where things are now."} />;
 
   const damaged = alert.contacts + alert.accounts > 0;
+  const harmed = damaged || alert.missing > 0;
   return (
     <>
-      <h1 className={`display text-4xl sm:text-6xl ${damaged ? "text-alarm" : ""}`}>
-        {damaged ? alert.headline : "Nothing looks damaged, but a person needs to check"}
+      <h1 className={`display text-4xl sm:text-6xl ${harmed ? "text-alarm" : ""}`}>
+        {harmed ? alert.headline : "Nothing looks damaged, but a person needs to check"}
       </h1>
-      {damaged && (
+      {harmed && (
         <p className="mt-4 text-lg">
           <strong className="font-semibold">{alert.risk} risk.</strong>{" "}
-          {alert.deals > 0 ? `${pounds(alert.deals)} of open deals ${alert.lost === "details" ? "have no contact details" : `are with contacts who have no ${alert.lost}`}.` : "Reps can’t see these details in Salesforce."}
+          {alert.deals > 0 ? `${pounds(alert.deals)} of open deals ${!damaged ? "have lost their contact" : alert.lost === "details" ? "have no contact details" : `are with contacts who have no ${alert.lost}`}.` : "Reps can’t see these details in Salesforce."}
         </p>
       )}
 
@@ -38,11 +39,12 @@ export function ProblemScreen() {
         </p>
         {explained && (
           <p className="mt-2 text-sm text-quiet">
-            {explained.by === "ai" ? "Written by AI from counts. The records to restore were found by the database." : "Written without AI, from the counts of what changed."}
+            {explained.model === "not needed" ? "Counted in code. This needed no AI." : explained.by === "ai" ? "Written by AI from counts. The records to restore were found by the database." : "Written without AI, from the counts of what changed."}
           </p>
         )}
       </section>
 
+      <Gone />
       <HowWeKnow />
       <AskedAndWiped asked={checked.asked} contacts={checked.contactsChanged} />
       <Example />
@@ -111,24 +113,46 @@ function AskedAndWiped({ asked, contacts }: { asked: number; contacts: number })
   );
 }
 
+// Contacts that were deleted. They can't be put back from here yet, so say what to do.
+function Gone() {
+  const { records } = useRun();
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const missing = records?.missing ?? [];
+  if (missing.length === 0) return null;
+  const copy = () => navigator.clipboard.writeText(missing.map((m) => m.id).join("\n")).then(() => setCopied("yes"), () => setCopied("no"));
+  return (
+    <section className="mt-8 max-w-prose">
+      <h2 className="text-xl font-semibold">How to get {missing.length === 1 ? "it" : "them"} back</h2>
+      <p className="mt-2 text-lg">Ask your Salesforce administrator to restore {missing.length === 1 ? "this contact" : `these ${missing.length} contacts`} from the Recycle Bin. Salesforce usually keeps deleted records there for 15 days, so ask soon. This app can&rsquo;t restore deleted contacts yet.</p>
+      <button type="button" onClick={copy} className={`mt-4 ${secondary}`}>{copied === "yes" ? "List copied" : copied === "no" ? "Copying didn’t work" : "Copy the list for your administrator"}</button>
+      <details className="mt-4">
+        <summary className={`text-quiet ${link}`}>Show who is missing</summary>
+        <ul className="mt-2 border-t border-rule">
+          {missing.map((m) => <li key={m.id} className="flex flex-wrap justify-between gap-x-4 border-b border-rule py-2"><span>{m.name}, {m.accountName}</span><span className="text-quiet tabular-nums">{m.openDealValue > 0 && pounds(m.openDealValue)}</span></li>)}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
 function AtRisk() {
   const { records } = useRun();
   if (!records) return null;
-  const rows = byAccount(records).sort((a, b) => b.deals - a.deals);
+  const rows = byAccount<{ accountId: string; accountName?: string; openDealValue: number }>({ accounts: records.accounts, contacts: [...records.contacts, ...(records.missing ?? [])] }).sort((a, b) => b.deals - a.deals);
   if (rows.length === 0) return null;
   return (
     <section className="mt-8 max-w-xl">
       <h2 className="text-xl font-semibold">At risk</h2>
       <table className="mt-3 w-full border-t-2 border-ink text-left">
         <thead className="text-sm text-quiet">
-          <tr><th scope="col" className="py-2 font-normal">Account</th><th scope="col" className="py-2 text-right font-normal">Contacts affected</th><th scope="col" className="py-2 text-right font-normal">Open deals</th></tr>
+          <tr><th scope="col" className="py-2 font-normal">Account</th><th scope="col" className="py-2 pl-4 text-right font-normal">Contacts affected</th><th scope="col" className="py-2 pl-4 text-right font-normal">Open deals</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className="border-t border-rule">
               <th scope="row" className="py-2.5 pr-3 font-semibold">{r.name}</th>
-              <td className="py-2.5 text-right tabular-nums">{r.contacts.length}</td>
-              <td className="py-2.5 text-right tabular-nums">{pounds(r.deals)}</td>
+              <td className="py-2.5 pl-4 text-right tabular-nums">{r.contacts.length}</td>
+              <td className="py-2.5 pl-4 text-right tabular-nums">{pounds(r.deals)}</td>
             </tr>
           ))}
         </tbody>

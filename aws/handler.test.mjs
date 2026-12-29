@@ -169,6 +169,69 @@ test("it is held even if the AI says it is normal, and only the phone numbers co
   }
 });
 
+test("deleted contacts: seen, held even if the AI says it is normal, and kept in the reports", async () => {
+  run = (await reset("deleted")).run;
+  const r = await call("GET", "/changes");
+  assert.deepEqual(r.missing, { contacts: 40, accounts: 0, withOpenDeals: 40, askedFor: 0 });
+  assert.equal(r.restorable.length, 0);
+  const v = await call("POST", "/verdict", { runId: run.id, verdict: "normal", reason: "nothing was edited" });
+  assert.equal(v.run.status, "held");
+  assert.equal((await one("select count(*)::int n from current_contacts t")).n, 400);
+  const { missing } = await call("GET", "/records");
+  assert.equal(missing.length, 40);
+  assert.equal(missing.reduce((n, c) => n + c.openDealValue, 0), 720000);
+  await call("POST", "/accept", { runId: run.id, approvedBy: "sales.ops", note: "The accounts were merged" });
+  assert.equal((await one("select count(*)::int n from current_contacts t")).n, 360, "let through means they leave the reports too");
+});
+
+const del = (id) => Promise.all(["sf_contacts", "incoming_contacts"].map((t) => sql.query(`delete from rescue.${t} where run_id = $1 and id = $2`, [run.id, id])));
+const normal = async () => (await call("POST", "/verdict", { runId: run.id, verdict: "normal", reason: "ok" })).run.status;
+test("a few ordinary deletions pass, but not one with an open deal", async () => {
+  run = (await reset("correct")).run;
+  const quiet = await rows("select id from current_contacts where open_deal_value = 0 and id not in (select contact_id from erasure_requests) order by id limit 5");
+  for (const { id } of quiet) await del(id);
+  assert.equal(await normal(), "accepted");
+  assert.equal((await one("select count(*)::int n from current_contacts t")).n, 395);
+  run = (await reset("correct")).run;
+  await del((await one("select id from current_contacts where open_deal_value > 0 order by id limit 1")).id);
+  assert.equal(await normal(), "held");
+});
+
+test("someone who asked to be erased may be deleted instead of wiped", async () => {
+  run = (await reset("correct")).run;
+  await del((await one("select contact_id id from erasure_requests order by 1 limit 1")).id);
+  assert.deepEqual((await call("GET", "/changes")).missing, { contacts: 0, accounts: 0, withOpenDeals: 0, askedFor: 1 });
+  assert.equal(await normal(), "accepted");
+});
+
+test("wiped and deleted on the same night: the restore keeps the deleted ones in the reports", async () => {
+  const gone = (await call("GET", "/changes")).restorable.find((x) => x.object === "Contact").id;
+  await del(gone);
+  await hold(run.id);
+  const recordIds = (await call("GET", "/changes")).restorable.map((x) => x.id);
+  assert.equal(recordIds.length, 42);
+  await call("POST", "/restore", { runId: run.id, recordIds, approvedBy: "x" });
+  assert.notEqual((await one(`select last_name from current_contacts where id = '${gone}'`)).last_name, "REDACTED");
+  assert.equal((await call("GET", "/records")).missing.length, 1);
+});
+
+test("a new record reaches the reports", async () => {
+  run = (await reset("correct")).run;
+  await sql.query("insert into rescue.incoming_contacts select run_id, '003DEMO00000999', account_id, 'New', 'Person', 'new@x.example', phone, job_title, 0, last_modified_by, last_modified_at from rescue.incoming_contacts where run_id = $1 order by id limit 1", [run.id]);
+  assert.equal(await normal(), "accepted");
+  assert.equal((await one("select count(*)::int n from current_contacts where id = '003DEMO00000999'")).n, 1);
+});
+
+test("the counts to check a restore are read afresh", async () => {
+  await hold(run.id);
+  const reports = { contactsWiped: 0, accountsWiped: 0, stillErased: 0 };
+  assert.deepEqual((await call("GET", "/records")).copies, { salesforce: { contactsWiped: 40, accountsWiped: 3, stillErased: 6 }, reports });
+  const recordIds = (await call("GET", "/changes")).restorable.map((x) => x.id);
+  await call("POST", "/restore", { runId: run.id, recordIds, approvedBy: "x" });
+  const fixed = { contactsWiped: 0, accountsWiped: 0, stillErased: 6 };
+  assert.deepEqual((await call("GET", "/records")).copies, { salesforce: fixed, reports: fixed });
+});
+
 test("bad input gives a clear 4xx", async () => {
   assert.equal((await call("GET", "/constructor")).status, 404);
   assert.equal((await call("GET", "/changes", undefined, "")).status, 400);

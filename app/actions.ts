@@ -6,7 +6,7 @@ import { DataApiError, getChanges, restoreRecords } from "@/lib/data-api";
 import { endSession, signedInUser, startSession } from "@/lib/session";
 import { approvalToken, rescueWorkflow, type Decision } from "@/workflows/rescue";
 
-const SCENARIOS = ["faulty", "too_many_fields", "correct", "injection", "no_request"];
+const SCENARIOS = ["faulty", "too_many_fields", "correct", "injection", "no_request", "deleted"];
 
 // The demo account opens on a morning where the night's check has just run.
 export async function openDemo() {

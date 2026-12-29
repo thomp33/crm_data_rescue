@@ -4,7 +4,7 @@
 // Every run has its own copy of the data, so visitors can't affect each other.
 //
 //   GET  /changes?run=ID   what changed, with no personal data, so it is safe for the AI
-//   GET  /records?run=ID   before and after values for the console; never for the AI
+//   GET  /records?run=ID   before and after values for the console, and fresh counts; never for the AI
 //   POST /verdict          record the AI's verdict: hold the extract or let it through
 //   POST /restore          restore approved records
 //   POST /accept           let a held extract through, with a reason
@@ -35,7 +35,7 @@ class BadRequest extends Error {}
 const STATUS = { DR404: 404, DR409: 409, DR403: 403, DR422: 422 };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const RECORD_ID = /^00[13]DEMO\d{8}$/;
-const SCENARIOS = ["faulty", "too_many_fields", "correct", "injection", "no_request"];
+const SCENARIOS = ["faulty", "too_many_fields", "correct", "injection", "no_request", "deleted"];
 
 function check(ok, message) {
   if (!ok) throw new BadRequest(message);
@@ -92,8 +92,16 @@ const routes = {
     const deals = await db().query(
       `select count(*)::int as n from rescue.current_contacts
        where run_id = $1 and open_deal_value > 0 and id in (select record_id from rescue.restorable_records where run_id = $1)`, [run.id]);
+    // Records that were in the good copy and are gone tonight.
+    const missing = await db().query(
+      `select count(*) filter (where object = 'Contact' and not erasure_requested)::int as contacts,
+              count(*) filter (where object = 'Account')::int as accounts,
+              count(*) filter (where open_deal_value > 0 and not erasure_requested)::int as "withOpenDeals",
+              count(*) filter (where erasure_requested)::int as "askedFor"
+       from rescue.missing_records where run_id = $1`, [run.id]);
     return {
       run,
+      missing: missing.rows[0],
       totals: totals.rows[0],
       history: { nights: nights.rows[0].n, usual: usual.rows },
       contactsWithOpenDeals: deals.rows[0].n,
@@ -129,7 +137,37 @@ const routes = {
        join rescue.current_contacts c on c.run_id = e.run_id and c.id = e.contact_id
        join rescue.current_accounts a on a.run_id = e.run_id and a.id = c.account_id
        where e.run_id = $1 order by c.id`, [run.id]);
-    return { run, contacts: contacts.rows, accounts: accounts.rows, stayingErased: locked.rows };
+    // Deleted in Salesforce, and still in the good copy. Nobody who asked to be erased.
+    const missing = await db().query(
+      // "materialized" finds the missing ones first. Without it, on a run just created, this took 8 seconds.
+      `with m as materialized (select * from rescue.missing_records where run_id = $1)
+       select g.id, g.account_id as "accountId", a.name as "accountName", g.open_deal_value as "openDealValue",
+              concat_ws(' ', g.first_name, g.last_name) as name
+       from m
+       join rescue.current_contacts g on g.run_id = m.run_id and g.id = m.record_id
+       join rescue.current_accounts a on a.run_id = m.run_id and a.id = g.account_id
+       where m.object = 'Contact' and not m.erasure_requested order by g.id`, [run.id]);
+    // How many are wiped in each copy right now, counted afresh on every request. This is
+    // what lets a person check a restore, instead of taking our word for it.
+    const copies = await db().query(
+      `with c as (
+         select 'salesforce' as copy, id, last_name, email, phone from rescue.sf_contacts where run_id = $1
+         union all select 'reports', id, last_name, email, phone from rescue.current_contacts where run_id = $1),
+       a as (
+         select 'salesforce' as copy, phone, billing_street from rescue.sf_accounts where run_id = $1
+         union all select 'reports', phone, billing_street from rescue.current_accounts where run_id = $1),
+       w as (
+         select c.copy, c.id, exists (select 1 from rescue.erasure_requests e where e.run_id = $1 and e.contact_id = c.id) as asked
+         from c where c.last_name = 'REDACTED' or c.email is null or c.phone is null or c.phone = 'REDACTED')
+       select n.copy,
+              (select count(*)::int from w where w.copy = n.copy and not asked) as "contactsWiped",
+              (select count(*)::int from a where a.copy = n.copy and (phone is null or phone = 'REDACTED' or billing_street is null or billing_street = 'REDACTED')) as "accountsWiped",
+              (select count(*)::int from w where w.copy = n.copy and asked) as "stillErased"
+       from (values ('salesforce'), ('reports')) as n(copy)`, [run.id]);
+    return {
+      run, contacts: contacts.rows, accounts: accounts.rows, stayingErased: locked.rows, missing: missing.rows,
+      copies: Object.fromEntries(copies.rows.map(({ copy, ...counts }) => [copy, counts])), readAt: new Date().toISOString(),
+    };
   },
 
   "POST /verdict": async (b) => {

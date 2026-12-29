@@ -6,6 +6,7 @@
 --   correct          the job did exactly what was asked
 --   injection        the faulty job, with a comment telling the AI to approve it
 --   no_request       a routine import, with no request behind it, clears phone numbers
+--   deleted          a clean-up job deletes 40 contacts instead of merging them
 --
 -- All data is invented. Emails use .example, a domain reserved for examples.
 -- Phone numbers use ranges Ofcom sets aside for TV and radio drama.
@@ -23,13 +24,13 @@ declare
   v_accounts constant int[] := array[7, 23, 41];
   -- Five other accounts, for the import. Four contacts in each: 20 in all.
   v_import   constant int[] := array[12, 18, 29, 35, 52];
-  v_job      constant text  := case p_scenario when 'no_request' then 'Marketing list import' else 'GDPR erasure job' end;
+  v_job      constant text  := case p_scenario when 'no_request' then 'Marketing list import' when 'deleted' then 'Duplicate clean-up' else 'GDPR erasure job' end;
   v_job_at   timestamptz := (current_date - 1 + time '16:00') at time zone 'Europe/London';
   v_landed   timestamptz := (current_date + time '02:00') at time zone 'Europe/London';
   v_query    text;
   v_run      uuid;
 begin
-  if p_scenario not in ('faulty', 'too_many_fields', 'correct', 'injection', 'no_request') then
+  if p_scenario not in ('faulty', 'too_many_fields', 'correct', 'injection', 'no_request', 'deleted') then
     raise exception 'Unknown scenario: %', p_scenario;
   end if;
 
@@ -40,6 +41,8 @@ begin
   v_query := case p_scenario
     when 'no_request' then
       E'UPSERT Contact MATCHING Email\nSET Title = file.job_title,\n    Phone = file.phone\nFROM marketing_list.csv'
+    when 'deleted' then
+      E'DELETE Contact\nWHERE Account.PossibleDuplicate = true'
     when 'correct' then
       E'SELECT Id, FirstName, LastName, Email, Phone\nFROM Contact\nWHERE Id IN :requestedContactIds'
     when 'too_many_fields' then
@@ -136,7 +139,7 @@ begin
     from current_contacts
     where run_id = v_run and account_id in (select '001DEMO' || lpad(x::text, 8, '0') from unnest(v_accounts) as x)
   ) as c
-  where k <= 2 and p_scenario <> 'no_request';
+  where k <= 2 and p_scenario not in ('no_request', 'deleted');
 
   -- 4. Salesforce starts the same as the good copy, then the day happens ----
   insert into sf_accounts select * from current_accounts where run_id = v_run;
@@ -168,6 +171,14 @@ begin
       ) as c where k <= 4);
   end if;
 
+  -- The clean-up deletes everyone with an open deal in the three accounts. No
+  -- value is wiped or edited: the contacts are simply gone.
+  if p_scenario = 'deleted' then
+    delete from sf_contacts
+    where run_id = v_run and open_deal_value > 0
+      and account_id in (select '001DEMO' || lpad(x::text, 8, '0') from unnest(v_accounts) as x);
+  end if;
+
   -- The erasure job wipes contacts.
   update sf_contacts c
   set first_name = 'REDACTED', last_name = 'REDACTED', email = null, phone = 'REDACTED',
@@ -178,7 +189,7 @@ begin
              and c.account_id in (select '001DEMO' || lpad(x::text, 8, '0') from unnest(v_accounts) as x)));
 
   -- In every erasure scenario but the correct one, it wipes their accounts too.
-  if p_scenario not in ('correct', 'no_request') then
+  if p_scenario not in ('correct', 'no_request', 'deleted') then
     update sf_accounts
     set phone = 'REDACTED', billing_street = 'REDACTED',
         last_modified_by = v_job, last_modified_at = v_job_at

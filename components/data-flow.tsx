@@ -131,7 +131,7 @@ function Diagram({ state, refusal }: { state: RunState; refusal: Refusal }) {
 // Every line comes from an event the workflow recorded. Nothing here is timed for show.
 function log(state: RunState): { id: StepId; label: string; detail?: string }[] {
   const { landed, checked, explained, waiting, restored, letThrough, messages } = state;
-  const ai = (model: string, usd: number) => (model === "none" ? "AI unavailable, so plain rules were used" : `${model}, $${usd.toFixed(4)}`);
+  const ai = (model: string, usd: number) => (model === "not needed" ? "Counted in code. No AI needed" : model === "none" ? "AI unavailable, so plain rules were used" : `${model}, $${usd.toFixed(4)}`);
   const rows: Record<StepId, { label: string; detail?: string }> = {
     extract: { label: "Nightly copy arrives", detail: landed?.contacts != null ? `${count(landed.contacts, "contact")}, ${count(landed.accounts ?? 0, "account")}` : undefined },
     check: { label: "AI checks it against requests and past nights", detail: checked && ai(checked.model, checked.costUsd) },
@@ -193,7 +193,7 @@ function brief(state: RunState, refusal: Refusal) {
       { label: "Architecture document and rollout plan", done: false, note: "Sent separately, not shown by this demo" },
     ],
     beyond: [
-      { label: "Spots a job nobody asked about", done: Boolean(checked?.held && checked.asked === 0), note: checked?.held && checked.asked === 0 ? "No request to compare with. Its own history gave it away" : "Choose that night in the demo controls" },
+      { label: "Spots a job nobody asked about", done: Boolean(checked?.held && checked.asked === 0), note: checked?.held && checked.asked === 0 ? checked.missing?.contacts ? "Nobody edited anything. The contacts were simply gone" : "No request to compare with. Its own history gave it away" : "Choose that night in the demo controls" },
       { label: "A person decides, not the AI", done: Boolean(decided), note: "The workflow stops until you answer" },
       { label: "The rule holds even if the screen is bypassed", done: Boolean(refusal), note: refusal ? `Refused by the database in ${duration(refusal.ms)}` : checked?.asked === 0 ? "Nobody asked to be erased on this night" : "Use the button above" },
       { label: "Works when AI is down", done: checked?.model === "none", note: checked?.model === "none" ? "The copy was held without AI" : "Untick AI in the demo controls" },

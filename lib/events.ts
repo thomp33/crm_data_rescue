@@ -18,6 +18,7 @@ export type RunEvent =
       contactsChanged: number;
       accountsChanged: number;
       staffEdits: number;
+      missing?: { contacts: number; accounts: number };
       jobName: string;
       jobQuery: string;
       canAccept: boolean;

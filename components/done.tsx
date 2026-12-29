@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { restartDemo } from "@/app/actions";
+import { CheckIt } from "./check-it";
 import { useRun } from "./run";
 import { both, clock, count, duration, link, secondary } from "./ui";
 
@@ -50,6 +51,8 @@ export function DoneScreen() {
           {facts.map(([k, v]) => <div key={k} className="grid gap-x-4 border-b border-rule py-2.5 sm:grid-cols-[13rem_1fr]"><dt className="text-quiet">{k}</dt><dd className="[overflow-wrap:anywhere]">{v}</dd></div>)}
         </dl>
       </section>
+
+      {restored && restored.contacts + restored.accounts > 0 && <CheckIt />}
 
       {restored && (
         <section className="mt-12" aria-live="polite">

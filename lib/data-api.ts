@@ -35,6 +35,9 @@ export type Changes = {
     usual: { object: "Contact" | "Account"; changeType: "wiped" | "edited"; field: string; nights: number; fewest: number; most: number }[];
   };
   contactsWithOpenDeals?: number;
+  // Gone since the last good copy. "askedFor" were deleted because they asked to be
+  // erased; the rest nobody asked for. Missing before version 5 of the API.
+  missing?: { contacts: number; accounts: number; withOpenDeals: number; askedFor: number };
   erasureRequests: string[];
   summary: ChangeSummary[];
   restorable: { object: "Contact" | "Account"; id: string; accountId: string }[];
@@ -48,6 +51,10 @@ export type Records = {
   contacts: { id: string; accountId: string; accountName?: string; openDealValue: number; restored: boolean; before: ContactValues; salesforce: ContactValues }[];
   accounts: { id: string; name: string; restored: boolean; before: AccountValues; salesforce: AccountValues }[];
   stayingErased: { id: string; accountName: string }[];
+  // The rest is missing before version 5 of the API.
+  missing?: { id: string; accountId: string; accountName: string; name: string; openDealValue: number }[];
+  copies?: Record<"salesforce" | "reports", { contactsWiped: number; accountsWiped: number; stillErased: number }>;
+  readAt?: string;
 };
 
 export type Verdict = NonNullable<Run["verdict"]>;

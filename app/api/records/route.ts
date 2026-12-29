@@ -5,8 +5,8 @@ import { signedInUser } from "@/lib/session";
 export async function GET(request: Request) {
   if (!(await signedInUser())) return Response.json({ error: "Sign in first" }, { status: 401 });
   try {
-    const { contacts, accounts, stayingErased } = await getRecords(new URL(request.url).searchParams.get("run") ?? "");
-    return Response.json({ contacts, accounts, stayingErased }, { headers: { "cache-control": "no-store" } });
+    const { contacts, accounts, stayingErased, missing, copies, readAt } = await getRecords(new URL(request.url).searchParams.get("run") ?? "");
+    return Response.json({ contacts, accounts, stayingErased, missing, copies, readAt }, { headers: { "cache-control": "no-store" } });
   } catch {
     return Response.json({ error: "The records couldn't load. Try again." }, { status: 502 });
   }

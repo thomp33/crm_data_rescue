@@ -93,7 +93,7 @@ async function landExtract(scenario: string) {
   await emit(step("extract", "running"));
   const { run } = await callApi(startRun(scenario)).catch((error) => {
     // The night and the API are released separately, so this can happen for a while.
-    if (scenario === "no_request" && error instanceof FatalError) throw new FatalError("This night needs version 4 of the data API.");
+    if (scenario === "deleted" && error instanceof FatalError) throw new FatalError("This night needs version 5 of the data API.");
     throw error;
   });
   await emit(step("extract", "done"));
@@ -133,6 +133,7 @@ async function checkAndHold(runId: string, aiOn: boolean) {
     jobChanged: touched("Contact") + touched("Account"),
     fieldsWiped: damaged(changes),
     evidence: found,
+    missing: changes.missing && { contacts: changes.missing.contacts, accounts: changes.missing.accounts },
     staffEdits: changes.summary.filter((c) => c.changedBy !== jobName).reduce((n, c) => n + c.records, 0),
     jobName,
     jobQuery,

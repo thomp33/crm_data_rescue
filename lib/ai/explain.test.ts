@@ -57,3 +57,10 @@ test("zeros are left out of the sentence, and real numbers are kept", () => {
   assert.equal(tidy("I suggest restoring 0 contacts and restoring 3 accounts; the 6 stay."), "I suggest restoring 3 accounts; the 6 stay.");
   assert.equal(tidy("restoring 40 contacts and 3 accounts, 10 accounts and 20 contacts"), "restoring 40 contacts and 3 accounts, 10 accounts and 20 contacts");
 });
+
+test("deleted contacts are explained by code, without calling the AI", async () => {
+  const model = new MockLanguageModelV4({ doStream: async () => { throw new Error("should not be called"); } });
+  const e = await explain({ ...changes, erasureRequests: [], restorable: [], missing: { contacts: 40, accounts: 0, withOpenDeals: 40, askedFor: 0 } }, () => {}, model);
+  assert.equal(e.model, "not needed");
+  assert.match(e.text, /^40 contacts were in the last good copy/);
+});

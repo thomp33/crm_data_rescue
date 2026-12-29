@@ -17,8 +17,20 @@ from extract_changes c
 join runs r on r.id = c.run_id and r.job_name = c.changed_by
 where c.change_type = 'wiped' and not c.erasure_requested;
 
--- Makes tonight's extract the good copy. Damaged records nobody has restored
--- keep their old values, so good data is never overwritten by accepting.
+-- Records in the good copy that tonight's extract no longer has: deleted in
+-- Salesforce. extract_changes compares records found in both, so it can't see them.
+create or replace view missing_records as
+select c.run_id, 'Contact' as object, c.id as record_id, c.account_id, c.open_deal_value,
+       exists (select 1 from erasure_requests e where e.run_id = c.run_id and e.contact_id = c.id) as erasure_requested
+from current_contacts c
+where not exists (select 1 from incoming_contacts i where i.run_id = c.run_id and i.id = c.id)
+union all
+select a.run_id, 'Account', a.id, a.id, 0, false
+from current_accounts a
+where not exists (select 1 from incoming_accounts i where i.run_id = a.run_id and i.id = a.id);
+
+-- Makes tonight's extract the good copy, with its new and deleted records too.
+-- Anything in p_keep stays as it is, so good data is never lost by accepting.
 create or replace function accept_incoming(p_run uuid, p_keep text[]) returns void
 language sql set search_path = rescue as $$
   update current_contacts c
@@ -32,6 +44,13 @@ language sql set search_path = rescue as $$
     = (i.name, i.phone, i.billing_street, i.last_modified_by, i.last_modified_at)
   from incoming_accounts i
   where a.run_id = p_run and i.run_id = p_run and i.id = a.id and a.id <> all (p_keep);
+
+  delete from current_contacts c where c.run_id = p_run and c.id <> all (p_keep)
+    and not exists (select 1 from incoming_contacts i where i.run_id = p_run and i.id = c.id);
+  delete from current_accounts a where a.run_id = p_run and a.id <> all (p_keep)
+    and not exists (select 1 from incoming_accounts i where i.run_id = p_run and i.id = a.id);
+  insert into current_contacts select * from incoming_contacts where run_id = p_run on conflict do nothing;
+  insert into current_accounts select * from incoming_accounts where run_id = p_run on conflict do nothing;
 $$;
 
 -- Contact details the job cleared that nobody asked for, and that it never
@@ -48,7 +67,10 @@ where c.change_type = 'wiped' and not c.erasure_requested
 
 -- Records what the AI decided. Only 'normal' lets the extract through, and even
 -- then the safety net holds it if one job changed more than 25 records, or
--- cleared something nobody asked for and it has never cleared before.
+-- cleared something nobody asked for and it has never cleared before, or if
+-- records are missing.
+-- Decision: people delete a contact now and then, so up to 5 may go. Not one with
+-- an open deal, and never an account. lib/evidence.ts has the same rule.
 create or replace function record_verdict(p_run uuid, p_verdict text, p_reason text, p_cost numeric default 0)
 returns runs
 language plpgsql set search_path = rescue as $$
@@ -69,7 +91,10 @@ begin
   from extract_changes where run_id = p_run and changed_by = v_run.job_name;
 
   if p_verdict = 'normal' and v_changed <= 25
-     and not exists (select 1 from unusual_wipes where run_id = p_run) then
+     and not exists (select 1 from unusual_wipes where run_id = p_run)
+     and not exists (select 1 from missing_records where run_id = p_run and not erasure_requested
+                       and (object = 'Account' or open_deal_value > 0))
+     and (select count(*) from missing_records where run_id = p_run and not erasure_requested) <= 5 then
     perform accept_incoming(p_run, '{}');
     v_run.status := 'accepted';
   else
@@ -141,6 +166,8 @@ begin
 
   perform accept_incoming(p_run, array(
     select record_id from restorable_records where run_id = p_run and record_id <> all (v_new)
+    union all
+    select record_id from missing_records where run_id = p_run and not erasure_requested
   ));
 
   update runs

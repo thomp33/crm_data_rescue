@@ -41,6 +41,7 @@ type RunValue = {
   records: Records | null;
   error: string | null;
   follow: () => void;
+  readAgain: () => void;
   leftOut: Set<string>;
   setLeftOut: (ids: Set<string>) => void;
   refusal: { status: number; ms: number; message: string } | null;
@@ -60,6 +61,7 @@ export function RunProvider({ id, children }: { id: string; children: React.Reac
   const [records, setRecords] = useState<Records | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connection, setConnection] = useState(0);
+  const [reads, setReads] = useState(0);
   const [leftOut, setLeftOut] = useState<Set<string>>(new Set());
   const [refusal, setRefusal] = useState<RunValue["refusal"]>(null);
   const seen = useRef(0);
@@ -120,38 +122,43 @@ export function RunProvider({ id, children }: { id: string; children: React.Reac
       }
     })();
     return () => stop.abort();
-  }, [held, restored, dataRunId]);
+  }, [held, restored, dataRunId, reads]);
 
   const follow = useCallback(() => setConnection((n) => n + 1), []);
+  const readAgain = useCallback(() => setReads((n) => n + 1), []);
   return (
-    <RunContext value={{ id, state, records, error, follow, leftOut, setLeftOut, refusal, setRefusal }}>{children}</RunContext>
+    <RunContext value={{ id, state, records, error, follow, readAgain, leftOut, setLeftOut, refusal, setRefusal }}>{children}</RunContext>
   );
 }
 
 // What the alert says: how many records, which type, and the risk.
 // Decision: the risk level is a plain rule, not the AI's opinion, so it is the same
 // every time. High: more than 25 records, or people with open deals who can no
-// longer be emailed. Medium: anything else that was wiped.
+// longer be emailed. Medium: anything else that was wiped or deleted.
 export function useAlert() {
   const { state, records } = useRun();
   const { checked, waiting, steps, end } = state;
   if (!checked?.held) return null;
   const contacts = Math.max(0, checked.contactsChanged - checked.asked);
   const accounts = checked.accountsChanged;
-  const deals = records?.contacts.reduce((n, c) => n + c.openDealValue, 0) ?? 0;
-  const unreachable = deals > 0 && checked.fieldsWiped.includes("Email");
-  const risk = contacts + accounts === 0 ? "Low" : unreachable || contacts + accounts > 25 ? "High" : "Medium";
+  const missing = (checked.missing?.contacts ?? 0) + (checked.missing?.accounts ?? 0);
+  const deals = [...(records?.contacts ?? []), ...(records?.missing ?? [])].reduce((n, c) => n + c.openDealValue, 0);
+  const unreachable = deals > 0 && (missing > 0 || checked.fieldsWiped.includes("Email"));
+  const risk = contacts + accounts + missing === 0 ? "Low" : unreachable || contacts + accounts + missing > 25 ? "High" : "Medium";
   const lost = contacts > 0 ? fieldWords(checked.fieldsWiped) : "details";
-  const headline = lost === "details"
+  const headline = contacts + accounts === 0 && missing > 0
+    ? `${both(checked.missing!.contacts, checked.missing!.accounts)} ${missing === 1 ? "is" : "are"} gone from Salesforce`
+    : lost === "details"
     ? `${both(contacts, accounts)} wiped by mistake`
     : `${both(contacts, accounts)} lost ${contacts === 1 ? "its" : "their"} ${lost}${contacts === 1 ? "" : "s"}`;
-  return { contacts, accounts, deals, risk, lost, headline, ready: Boolean(waiting), open: !steps.approve?.ended && !end };
+  return { contacts, accounts, missing, deals, risk, lost, headline, ready: Boolean(waiting), open: !steps.approve?.ended && !end };
 }
 
 // Records grouped by account. An account can be here because of its contacts,
 // even when its own details are fine.
-export function byAccount(records: Records) {
-  const groups = new Map<string, { id: string; name: string; account?: Records["accounts"][number]; contacts: Records["contacts"]; deals: number }>();
+type Contact = { accountId: string; accountName?: string; openDealValue: number };
+export function byAccount<C extends Contact>(records: { contacts: C[]; accounts: Records["accounts"] }) {
+  const groups = new Map<string, { id: string; name: string; account?: Records["accounts"][number]; contacts: C[]; deals: number }>();
   for (const a of records.accounts) groups.set(a.id, { id: a.id, name: a.name, account: a, contacts: [], deals: 0 });
   for (const c of records.contacts) {
     const g = groups.get(c.accountId) ?? { id: c.accountId, name: c.accountName ?? c.accountId, contacts: [], deals: 0 };

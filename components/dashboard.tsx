@@ -13,7 +13,7 @@ type Row = Omit<Day, "result"> & { result: keyof typeof RESULTS };
 
 function today(state: RunState): Row {
   const { checked, restored, letThrough, end, explanation } = state;
-  const changed = checked ? checked.jobChanged + checked.staffEdits : 0;
+  const changed = checked ? checked.jobChanged + checked.staffEdits + (checked.missing?.contacts ?? 0) + (checked.missing?.accounts ?? 0) : 0;
   const result = restored ? "restored" : letThrough ? "intended" : end?.outcome === "accepted" ? "through" : end ? "stopped" : checked?.held ? "waiting" : "checking";
   return { daysAgo: 0, changed, result, finding: explanation || checked?.reason || "The check is still running." };
 }
@@ -22,7 +22,7 @@ export function Dashboard() {
   const { id, state, error } = useRun();
   const alert = useAlert();
   const { checked, landed, restored, letThrough, steps, end } = state;
-  const damaged = alert ? alert.contacts + alert.accounts : 0;
+  const damaged = alert ? alert.contacts + alert.accounts + alert.missing : 0;
   if (!checked && error) return null;
 
   const headline = !checked
@@ -44,6 +44,7 @@ export function Dashboard() {
     ["Changed by staff", String(checked.staffEdits)],
     ["Erasure requests", String(checked.asked)],
     ["Wiped by the job", String(checked.contactsChanged + checked.accountsChanged)],
+    ...(alert && alert.missing > 0 ? [["Gone from Salesforce", String(alert.missing)] as [string, string]] : []),
     ...(alert && alert.deals > 0 ? [["Open deals affected", pounds(alert.deals)] as [string, string]] : []),
   ] : [];
 
