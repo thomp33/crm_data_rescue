@@ -13,6 +13,11 @@ export function CheckIt() {
   const { checked, restored } = state;
   if (!checked || !restored || !records?.copies || !records.readAt) return null;
   const { salesforce, reports } = records.copies;
+  // The page still holds the reading it took before the restore. Showing that one, even
+  // for a second, would say nothing was repaired. Found on the live site.
+  if (![...records.contacts, ...records.accounts].some((r) => r.restored)) {
+    return <section className="mt-12" aria-live="polite"><h2 className="text-xl font-semibold">Check it yourself</h2><p className="mt-1 text-quiet">Reading Salesforce and your reports again&hellip;</p></section>;
+  }
   const people = records.contacts.filter((c) => c.restored);
   const wiped = { contacts: checked.contactsChanged - checked.asked, accounts: checked.accountsChanged };
   const same = people.filter(matches);
