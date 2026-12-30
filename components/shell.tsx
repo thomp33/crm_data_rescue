@@ -36,7 +36,7 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
             <Link href={home} aria-current={path === home ? "page" : undefined} className="hidden text-sm text-quiet hover:text-ink aria-[current]:font-semibold aria-[current]:text-ink md:inline">Dashboard</Link>
           </div>
           <div className="flex shrink-0 items-center">
-            <button type="button" aria-expanded={flow === "open"} onClick={() => setFlow((f) => (f === "open" || (f === "default" && window.matchMedia("(min-width: 80rem)").matches) ? "closed" : "open"))} className="cursor-pointer px-2 py-2.5 text-sm font-semibold hover:text-mended">
+            <button type="button" aria-expanded={flow === "open"} onClick={() => setFlow((f) => (f === "open" || (f === "default" && window.matchMedia("(min-width: 80rem)").matches) ? "closed" : "open"))} className="hidden cursor-pointer px-2 py-2.5 text-sm font-semibold hover:text-mended lg:block">
               Data flow
             </button>
             <ThemeButton />
@@ -46,9 +46,9 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
               </svg>
               {needsYou && <span aria-hidden="true" className="absolute top-1 right-1 grid size-4 place-items-center rounded-full bg-alarm text-[0.65rem] font-semibold text-paper">1</span>}
             </Link>
-            <form action={signOut} className="ml-2 hidden items-center gap-3 border-l border-rule pl-4 text-sm lg:flex">
-              <span>{user}</span>
-              <button className={`text-quiet ${link}`}>Sign out</button>
+            <form action={signOut} className="ml-1 flex items-center gap-3 border-rule text-sm lg:ml-2 lg:border-l lg:pl-4">
+              <span className="hidden lg:inline">{user}</span>
+              <button className={`shrink-0 py-2.5 pl-2 whitespace-nowrap text-quiet lg:pl-0 ${link}`}>Sign out</button>
             </form>
           </div>
         </div>
@@ -73,7 +73,7 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
         <DataFlow mode={flow} onClose={() => setFlow("closed")} />
       </div>
 
-      {/* The way back to the data flow, within reach of a thumb. On a laptop it shows only once
+      {/* On a phone, the only way to the data flow: the header has Sign out instead. On a laptop it shows only once
           the panel is closed. On the fix screen it sits above the bar with the Restore button. */}
       <button type="button" onClick={() => setFlow("open")} className={`fixed right-4 z-10 flex cursor-pointer items-center gap-2 rounded-full bg-ink py-3 pr-5 pl-4 text-sm font-semibold text-paper shadow-lg hover:bg-mended sm:right-6 ${path === `${home}/fix` ? "bottom-28" : "bottom-4 sm:bottom-6"} ${flow === "closed" ? "" : "xl:hidden"}`}>
         <svg viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
@@ -99,7 +99,6 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
             </label>
             <div className="flex gap-5 pt-1">
               <button className="cursor-pointer bg-ink px-4 py-2 font-semibold text-paper hover:bg-mended">Restart the demo</button>
-              <button formAction={signOut} className={`lg:hidden ${link}`}>Sign out</button>
             </div>
           </form>
         </details>
