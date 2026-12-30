@@ -73,7 +73,16 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
         <DataFlow mode={flow} onClose={() => setFlow("closed")} />
       </div>
 
-      <footer className="border-t border-rule px-4 py-4 text-sm text-quiet sm:px-6">
+      {/* The way back to the data flow, within reach of a thumb. On a laptop it shows only once
+          the panel is closed. On the fix screen it sits above the bar with the Restore button. */}
+      <button type="button" onClick={() => setFlow("open")} className={`fixed right-4 z-10 flex cursor-pointer items-center gap-2 rounded-full bg-ink py-3 pr-5 pl-4 text-sm font-semibold text-paper shadow-lg hover:bg-mended sm:right-6 ${path === `${home}/fix` ? "bottom-28" : "bottom-4 sm:bottom-6"} ${flow === "closed" ? "" : "xl:hidden"}`}>
+        <svg viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2.5 3h5v4h-5zM12.5 3h5v4h-5zM7.5 13h5v4h-5zM5 7v3h10V7M10 10v3" />
+        </svg>
+        Data flow
+      </button>
+
+      <footer className={`border-t border-rule px-4 pt-4 text-sm text-quiet sm:px-6 ${path === `${home}/fix` ? "pb-40" : "pb-20"}`}>
         <details>
           <summary className="cursor-pointer">Demo controls. Everyone here is invented, and Salesforce is simulated.</summary>
           <form action={restartDemo} className="mt-4 max-w-xl space-y-3 pb-2 text-ink">
