@@ -193,10 +193,10 @@ function brief(state: RunState, refusal: Refusal) {
       { label: "Architecture document and rollout plan", done: false, note: "Sent separately, not shown by this demo" },
     ],
     beyond: [
-      { label: "Spots a job nobody asked about", done: Boolean(checked?.held && checked.asked === 0), note: checked?.held && checked.asked === 0 ? checked.missing?.contacts ? "Nobody edited anything. The contacts were simply gone" : "No request to compare with. Its own history gave it away" : "Choose that night in the demo controls" },
+      { label: "Spots a job nobody asked about", done: Boolean(checked?.held && checked.asked === 0), note: checked?.held && checked.asked === 0 ? checked.missing?.contacts ? "Nobody edited anything. The contacts were simply gone" : "No request to compare with. Its own history gave it away" : "Choose that night from the gear at the top" },
       { label: "A person decides, not the AI", done: Boolean(decided), note: "The workflow stops until you answer" },
       { label: "The rule holds even if the screen is bypassed", done: Boolean(refusal), note: refusal ? `Refused by the database in ${duration(refusal.ms)}` : checked?.asked === 0 ? "Nobody asked to be erased on this night" : "Use the button above" },
-      { label: "Works when AI is down", done: checked?.model === "none", note: checked?.model === "none" ? "The copy was held without AI" : "Untick AI in the demo controls" },
+      { label: "Works when AI is down", done: checked?.model === "none", note: checked?.model === "none" ? "The copy was held without AI" : "Untick AI from the gear at the top" },
     ],
   };
 }

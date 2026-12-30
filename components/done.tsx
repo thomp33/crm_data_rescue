@@ -14,7 +14,7 @@ export function DoneScreen() {
     return (
       <>
         <h1 className="display text-4xl">This didn’t go through</h1>
-        <p className="mt-3 max-w-prose text-lg">{end.message ?? "Something went wrong."} Nothing was changed in Salesforce or your reports. Restart the demo at the bottom of the page to try again.</p>
+        <p className="mt-3 max-w-prose text-lg">{end.message ?? "Something went wrong."} Nothing was changed in Salesforce or your reports. To try again, restart the demo from the gear at the top.</p>
         <Link href={`/app/${id}`} className={`mt-6 ${secondary}`}>Back to the dashboard</Link>
       </>
     );

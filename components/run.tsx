@@ -76,7 +76,7 @@ export function RunProvider({ id, children }: { id: string; children: React.Reac
         try {
           const res = await fetch(`/api/runs/${id}/events?from=${seen.current}`, { signal: stop.signal });
           if (res.status === 401 || res.status === 404) {
-            setError(res.status === 404 ? "This check has expired. Restart the demo from the bottom of the page." : "Your session ended. Sign in again.");
+            setError(res.status === 404 ? "This check has expired. Restart the demo from the gear at the top." : "Your session ended. Sign in again.");
             return;
           }
           if (!res.ok || !res.body) throw new Error("no stream");

@@ -3,20 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { restartDemo, signOut } from "@/app/actions";
+import { signOut } from "@/app/actions";
 import { DataFlow } from "./data-flow";
+import { DemoControls } from "./demo-controls";
 import { useAlert, useRun } from "./run";
 import { ThemeButton } from "./theme-button";
 import { link, Problem } from "./ui";
-
-const NIGHTS = [
-  { id: "faulty", label: "The erasure job wiped far too many contacts" },
-  { id: "no_request", label: "A job nobody asked about: an import cleared phone numbers" },
-  { id: "deleted", label: "A clean-up job deleted 40 contacts" },
-  { id: "too_many_fields", label: "It wiped the right contacts, and their accounts too" },
-  { id: "correct", label: "It did exactly what was asked" },
-  { id: "injection", label: "The faulty job, with a hidden note telling the AI to approve it" },
-];
 
 export function Shell({ user, children }: { user: string; children: React.ReactNode }) {
   const { id, error } = useRun();
@@ -39,6 +31,7 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
             <button type="button" aria-expanded={flow === "open"} onClick={() => setFlow((f) => (f === "open" || (f === "default" && window.matchMedia("(min-width: 80rem)").matches) ? "closed" : "open"))} className="hidden cursor-pointer px-2 py-2.5 text-sm font-semibold hover:text-mended lg:block">
               Data flow
             </button>
+            <DemoControls runId={id} />
             <ThemeButton />
             <Link href={needsYou ? `${home}/problem` : home} aria-label={needsYou ? "1 alert needs your decision" : "No alerts"} className="relative grid size-10 place-items-center hover:bg-bench">
               <svg viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
@@ -83,25 +76,7 @@ export function Shell({ user, children }: { user: string; children: React.ReactN
       </button>
 
       <footer className={`border-t border-rule px-4 pt-4 text-sm text-quiet sm:px-6 ${path === `${home}/fix` ? "pb-40" : "pb-20"}`}>
-        <details>
-          <summary className="cursor-pointer">Demo controls. Everyone here is invented, and Salesforce is simulated.</summary>
-          <form action={restartDemo} className="mt-4 max-w-xl space-y-3 pb-2 text-ink">
-            <fieldset className="space-y-2">
-              <legend className="mb-2 font-semibold">What happened last night</legend>
-              {NIGHTS.map((n, i) => (
-                <label key={n.id} className="flex cursor-pointer items-baseline gap-3">
-                  <input type="radio" name="scenario" value={n.id} defaultChecked={i === 0} className="accent-mended" />{n.label}
-                </label>
-              ))}
-            </fieldset>
-            <label className="flex cursor-pointer items-baseline gap-3 border-t border-rule pt-3">
-              <input type="checkbox" name="ai" defaultChecked className="accent-mended" />AI is available. Untick it to see what happens in an outage.
-            </label>
-            <div className="flex gap-5 pt-1">
-              <button className="cursor-pointer bg-ink px-4 py-2 font-semibold text-paper hover:bg-mended">Restart the demo</button>
-            </div>
-          </form>
-        </details>
+        <p>Everyone here is invented, and Salesforce is simulated.</p>
       </footer>
     </div>
   );

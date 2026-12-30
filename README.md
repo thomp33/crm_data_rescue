@@ -12,7 +12,7 @@ Built as a take-home exercise. The company, its customers and every person shown
 2. Follow the alert. Six contacts asked to be erased, but the job wiped 46, and three accounts.
 3. Review the fix, leave out anyone you like, and restore the rest. The six who asked stay erased.
 4. Watch **Data flow** as you go. It shows each step as it happens, and lets you try to restore an erased person.
-5. Use **Demo controls** at the bottom for a different night, or to switch AI off.
+5. Use the **gear** at the top (Demo controls) for a different night, or to switch AI off.
 
 Refresh at any point. The run carries on where it was. The dashboard's earlier days are sample data; today is live.
 
