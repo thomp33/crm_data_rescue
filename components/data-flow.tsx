@@ -45,8 +45,8 @@ type Gate = { name: string; stops: string; state: "waiting" | "closed" | "open";
 
 // Three controls, each read from what the run recorded.
 function gates(state: RunState, refusal: Refusal): Gate[] {
-  const { checked, restored, letThrough, steps, end } = state;
-  const decided = Boolean(restored || letThrough);
+  const { checked, restored, letThrough, recovered, steps, end } = state;
+  const decided = Boolean(restored || letThrough || recovered);
   const passed = decided || Boolean(checked && !checked.held);
   const hold: Gate = {
     name: "Hold", stops: "Stops bad data replacing the good copy",
@@ -130,7 +130,7 @@ function Diagram({ state, refusal }: { state: RunState; refusal: Refusal }) {
 
 // Every line comes from an event the workflow recorded. Nothing here is timed for show.
 function log(state: RunState): { id: StepId; label: string; detail?: string }[] {
-  const { landed, checked, explained, waiting, restored, letThrough, messages } = state;
+  const { landed, checked, explained, waiting, restored, letThrough, recovered, messages } = state;
   const ai = (model: string, usd: number) => (model === "not needed" ? "Counted in code. No AI needed" : model === "none" ? "AI unavailable, so plain rules were used" : `${model}, $${usd.toFixed(4)}`);
   const rows: Record<StepId, { label: string; detail?: string }> = {
     extract: { label: "Nightly copy arrives", detail: landed?.contacts != null ? `${count(landed.contacts, "contact")}, ${count(landed.accounts ?? 0, "account")}` : undefined },
@@ -141,7 +141,7 @@ function log(state: RunState): { id: StepId; label: string; detail?: string }[] 
     commit: { label: "Restores Salesforce, then the database", detail: restored && (restored.contacts + restored.accounts > 0 ? `${both(restored.contacts, restored.accounts)}, both or neither` : undefined) },
     messages: { label: "Drafts two messages", detail: messages && ai(messages.model, messages.costUsd) },
   };
-  const shown = checked && !checked.held ? ORDER.slice(0, 2) : letThrough ? ORDER.slice(0, 5) : ORDER;
+  const shown = checked && !checked.held ? ORDER.slice(0, 2) : letThrough || recovered ? ORDER.slice(0, 5) : ORDER;
   return shown.map((id) => ({ id, ...rows[id] }));
 }
 
@@ -176,11 +176,11 @@ function Steps({ state }: { state: RunState }) {
 
 // Decision: an item is ticked only when this run has actually shown it.
 function brief(state: RunState, refusal: Refusal) {
-  const { landed, checked, explained, restored, letThrough, steps } = state;
+  const { landed, checked, explained, restored, letThrough, recovered, steps } = state;
   const aiChecked = Boolean(checked && checked.model !== "none");
   const cost = (checked?.costUsd ?? 0) + (explained?.costUsd ?? 0) + (state.messages?.costUsd ?? 0);
   const found = steps.check?.ended;
-  const decided = restored ?? letThrough;
+  const decided = restored ?? letThrough ?? recovered;
   return {
     asked: [
       { label: "Public link with a test user", done: true, note: "You opened it without an account" },

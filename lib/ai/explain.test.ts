@@ -64,3 +64,15 @@ test("deleted contacts are explained by code, without calling the AI", async () 
   assert.equal(e.model, "not needed");
   assert.match(e.text, /^40 contacts were in the last good copy/);
 });
+
+test("damage from outside the job isn't blamed on the job, and code says so", async () => {
+  const model = new MockLanguageModelV4({ doStream: async () => { throw new Error("should not be called"); } });
+  const e = await explain({
+    ...changes,
+    summary: [{ changedBy: "staff", object: "Contact", changeType: "wiped", records: 40, recordsWithARequest: 0, fields: ["Email"] }],
+    restorable: Array.from({ length: 40 }, (_, i) => ({ object: "Contact", id: `c${i}`, accountId: "a" })),
+  } as unknown as Changes, () => {}, model);
+  assert.equal(e.model, "not needed");
+  assert.match(e.text, /40 .*something other than the job/);
+  assert.doesNotMatch(e.text, /job (also )?(wiped|cleared)/);
+});

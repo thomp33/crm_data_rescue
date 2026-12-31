@@ -1,7 +1,7 @@
 import { isStepCount, Output, tool, ToolLoopAgent, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Changes } from "../data-api";
-import { damaged, fieldWords, missingWords } from "../evidence";
+import { damaged, fieldWords, missingWords, outsideTheJob } from "../evidence";
 import { detectorFacts } from "./detect";
 import { explainerPrompt } from "./explainer-prompt";
 import { costOf, gatewayOptions, modelOf, models } from "./models";
@@ -41,6 +41,11 @@ export function plainExplanation(changes: Changes): string {
   if (gone && contacts + accounts === 0) {
     return `${gone} were in the last good copy and are no longer in Salesforce. Nobody asked for them to be deleted. Your reports still have them, because last night's copy is on hold.`;
   }
+  const outside = outsideTheJob(changes);
+  if (outside && contacts + accounts > 0) {
+    const total = contacts + accounts;
+    return `${[contacts && plural(contacts, "contact"), accounts && plural(accounts, "account")].filter(Boolean).join(" and ")} lost their ${fieldWords([...damaged(changes), ...damaged(changes, "Account")])}, and nobody asked for that. ${outside === total ? "They" : `${outside} of them`} were last changed by something other than the job, so ask your administrator what else changed data yesterday. You can restore them to yesterday's values.${stayErased ? ` The ${stayErased} who asked will stay erased.` : ""}`;
+  }
   if (stayErased === 0 && contacts + accounts > 0) {
     const fields = damaged(changes);
     const nights = changes.history?.nights ?? 0;
@@ -74,7 +79,12 @@ export async function explain(
   if (gone && counts.contacts + counts.accounts === 0) {
     return { text: plainExplanation(changes), correctedQuery: null, by: "code", model: "not needed", costUsd: 0 };
   }
+  // The same goes for damage from outside the job: the AI is told about one job only,
+  // and would blame that one.
   const alsoGone = gone ? ` Separately, ${gone} are no longer in Salesforce.` : "";
+  if (outsideTheJob(changes)) {
+    return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "not needed", costUsd: 0 };
+  }
   try {
     if (model === "off") throw new Error("AI switched off");
     const agent = new ToolLoopAgent({

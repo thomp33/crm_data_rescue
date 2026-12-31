@@ -18,9 +18,18 @@ export function fieldWords(fields: string[]) {
   return words.length > 2 ? "details" : words.join(" and ");
 }
 
-// The kinds of contact detail the job wiped.
+// The kinds of detail that were wiped. Whoever edited last: a rep's edit after the
+// job puts the rep's name on the damage.
 export function damaged(changes: Changes, object: "Contact" | "Account" = "Contact") {
-  return changes.summary.filter((c) => c.changedBy === changes.run.jobName && c.changeType === "wiped" && c.object === object).flatMap((c) => c.fields);
+  return changes.summary.filter((c) => c.changeType === "wiped" && c.object === object).flatMap((c) => c.fields);
+}
+
+// Records that lost something nobody asked for, last changed by something other than
+// the job. Zero when there are only a few, because reps clear a detail now and then.
+// The database has the same limit.
+export function outsideTheJob({ run, summary }: Changes) {
+  const records = summary.filter((c) => c.changedBy !== run.jobName && c.changeType === "wiped").reduce((sum, c) => sum + c.records - c.recordsWithARequest, 0);
+  return records > 5 ? records : 0;
 }
 
 const n = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -36,7 +45,8 @@ export function evidence(changes: Changes): Evidence | null {
   const { history, run, erasureRequests, summary } = changes;
   if (!history) return null;
   const mine = summary.filter((c) => c.changedBy === run.jobName);
-  const wiped = mine.filter((c) => c.changeType === "wiped");
+  const wiped = summary.filter((c) => c.changeType === "wiped");
+  const outside = outsideTheJob(changes);
   const total = wiped.reduce((sum, c) => sum + c.records, 0);
   const covered = wiped.reduce((sum, c) => sum + c.recordsWithARequest, 0);
 
@@ -56,6 +66,7 @@ export function evidence(changes: Changes): Evidence | null {
       if (c.records > most) unusual.push(`It ${did(c.fields)}. The most in one night was ${most}.`);
     }
   }
+  if (outside) unusual.push(`${n(outside, "record")} lost details in changes made outside the job.`);
   if (gone) unusual.push(`${gone} ${isOne(changes) ? "is" : "are"} no longer in Salesforce.`);
   const habits = [...new Map(history.usual.map((u) => [`${u.object}${u.changeType}`, u])).values()]
     .map((u) => `${u.changeType === "wiped" ? "clears" : "changes"} the ${fieldWords(history.usual.filter((x) => x.object === u.object && x.changeType === u.changeType).map((x) => x.field))} of ${u.fewest} to ${u.most} ${u.object.toLowerCase()}s`)
@@ -75,7 +86,7 @@ export function evidence(changes: Changes): Evidence | null {
             ? `Not fully. ${missed} of the ${erasureRequests.length} people who asked were missed.`
             : covered === total
             ? `Yes. All ${total} are covered by a request.`
-            : `Only partly. ${covered} of the ${total} records it wiped are covered by a request.`,
+            : `Only partly. ${covered} of the ${total} wiped records are covered by a request.`,
       },
       {
         question: "Is it normal for this job?",
@@ -104,6 +115,8 @@ export function mustHold(changes: Changes): string | null {
   if (missing && (missing.accounts > 0 || missing.withOpenDeals > 0 || missing.contacts > 5)) {
     return `${missingWords(changes)} ${isOne(changes) ? "is" : "are"} no longer in Salesforce, and nobody asked for that.`;
   }
+  const outside = outsideTheJob(changes);
+  if (outside) return `${n(outside, "record")} lost details in changes made outside the job, and nobody asked for that.`;
   if (erasureRequests.length > 0) {
     const { beyond, missed } = againstRequest(changes);
     if (beyond > 0) return `The job changed ${n(beyond, "record")} that nobody asked for.`;
@@ -122,7 +135,8 @@ export function mustHold(changes: Changes): string | null {
 // What the job did beyond the request, and who it missed.
 export function againstRequest({ run, erasureRequests, summary, missing }: Changes) {
   const mine = summary.filter((c) => c.changedBy === run.jobName);
-  const done = Math.max(0, ...mine.filter((c) => c.object === "Contact" && c.changeType === "wiped").map((c) => c.recordsWithARequest));
+  // Added up over everyone who changed something: a rep may have edited the record since.
+  const done = summary.filter((c) => c.object === "Contact" && c.changeType === "wiped").reduce((sum, c) => sum + c.recordsWithARequest, 0);
   return {
     beyond: mine.reduce((sum, c) => sum + c.records - c.recordsWithARequest, 0),
     missed: erasureRequests.length - done - (missing?.askedFor ?? 0), // Deleting someone erases them too.

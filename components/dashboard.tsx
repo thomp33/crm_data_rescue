@@ -8,20 +8,20 @@ import { both, clock, count, pounds, primary } from "./ui";
 
 const DAY = 86_400_000;
 const date = (at: number) => new Date(at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-const RESULTS = { through: "Let through", restored: "Held, restored", intended: "Held, intended", waiting: "Held, needs you", checking: "Checking", stopped: "Stopped" };
+const RESULTS = { through: "Let through", restored: "Held, restored", intended: "Held, intended", recovered: "Held, recovered", waiting: "Held, needs you", checking: "Checking", stopped: "Stopped" };
 type Row = Omit<Day, "result"> & { result: keyof typeof RESULTS };
 
 function today(state: RunState): Row {
-  const { checked, restored, letThrough, end, explanation } = state;
+  const { checked, restored, letThrough, recovered, end, explanation } = state;
   const changed = checked ? checked.jobChanged + checked.staffEdits + (checked.missing?.contacts ?? 0) + (checked.missing?.accounts ?? 0) : 0;
-  const result = restored ? "restored" : letThrough ? "intended" : end?.outcome === "accepted" ? "through" : end ? "stopped" : checked?.held ? "waiting" : "checking";
+  const result = restored ? "restored" : letThrough ? "intended" : recovered ? "recovered" : end?.outcome === "accepted" ? "through" : end ? "stopped" : checked?.held ? "waiting" : "checking";
   return { daysAgo: 0, changed, result, finding: explanation || checked?.reason || "The check is still running." };
 }
 
 export function Dashboard() {
   const { id, state, error } = useRun();
   const alert = useAlert();
-  const { checked, landed, restored, letThrough, steps, end } = state;
+  const { checked, landed, restored, letThrough, recovered, steps, end } = state;
   const damaged = alert ? alert.contacts + alert.accounts + alert.missing : 0;
   if (!checked && error) return null;
 
@@ -29,11 +29,13 @@ export function Dashboard() {
     ? end ? "Last night’s check stopped" : "Checking last night’s copy…"
     : restored
       ? restored.contacts + restored.accounts > 0 ? `${both(restored.contacts, restored.accounts)} restored` : "Nothing was restored"
+      : recovered ? `${both(recovered.contacts, recovered.accounts)} back in Salesforce`
       : letThrough || !checked.held ? "Last night’s data is in your reports"
         : end ? "Nobody decided in time" : damaged ? "Your reports are using the last good copy" : "Last night’s data needs a person to check it";
   const story = !checked
     ? end?.message ?? "This takes a few seconds."
     : restored ? "Salesforce and your reports match again."
+      : recovered ? "Your reports kept them all along. Both match again."
       : letThrough ? "You confirmed the changes were intended."
         : !checked.held ? checked.reason
           : end ? "Nothing was restored and nothing was overwritten."
@@ -43,7 +45,7 @@ export function Dashboard() {
     ...(landed?.contacts != null ? [["Records checked", (landed.contacts + (landed.accounts ?? 0)).toLocaleString("en-GB")] as [string, string]] : []),
     ["Changed by staff", String(checked.staffEdits)],
     ["Erasure requests", String(checked.asked)],
-    ["Wiped by the job", String(checked.contactsChanged + checked.accountsChanged)],
+    ["Wiped", String(checked.contactsChanged + checked.accountsChanged)],
     ...(alert && alert.missing > 0 ? [["Gone from Salesforce", String(alert.missing)] as [string, string]] : []),
     ...(alert && alert.deals > 0 ? [["Open deals affected", pounds(alert.deals)] as [string, string]] : []),
   ] : [];
@@ -57,7 +59,7 @@ export function Dashboard() {
         <p className="mt-3 max-w-prose text-lg">{story}</p>
       </div>
       {alert?.open && <Link href={`/app/${id}/problem`} className={`mt-6 ${primary}`}>See what happened</Link>}
-      {(restored || letThrough) && <Link href={`/app/${id}/done`} className={`mt-6 ${primary}`}>See the record</Link>}
+      {(restored || letThrough || recovered) && <Link href={`/app/${id}/done`} className={`mt-6 ${primary}`}>See the record</Link>}
 
       {figures.length > 0 && (
         <dl className="mt-10 grid grid-cols-2 border-t-2 border-ink sm:grid-cols-3 lg:grid-cols-5">

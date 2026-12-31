@@ -27,6 +27,8 @@ export type ChangeSummary = {
 // Holds no personal data, so all of it can be given to the AI.
 export type Changes = {
   run: Run;
+  // Missing before version 6 of the API, which added /recheck.
+  canRecheck?: boolean;
   // How much arrived. Missing on version 2 of the API, which also has no /accept.
   totals?: { contacts: number; accounts: number };
   // What this job did on earlier nights, in counts. Missing before version 4 of the API.
@@ -92,5 +94,8 @@ export const restoreRecords = (input: { runId: string; recordIds: string[]; appr
   call<{ run: Run }>("/restore", input);
 export const acceptExtract = (input: { runId: string; approvedBy: string; note: string }) =>
   call<{ run: Run }>("/accept", input);
+export const recheckExtract = (input: { runId: string; approvedBy: string }) =>
+  call<{ run: Run; missing: { contacts: number; accounts: number } }>("/recheck", input);
+export const undeleteForDemo = (runId: string) => call<{ run: Run }>("/demo/undelete", { runId });
 // Starts a new run with its own fresh copy of the demo data.
 export const startRun = (scenario = "faulty") => call<{ run: Run }>("/reset", { scenario });

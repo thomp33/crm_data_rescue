@@ -2,9 +2,10 @@
 
 import { redirect } from "next/navigation";
 import { resumeHook, start } from "workflow/api";
-import { DataApiError, getChanges, restoreRecords } from "@/lib/data-api";
+import type { Decision } from "@/lib/approval";
+import { DataApiError, getChanges, restoreRecords, undeleteForDemo } from "@/lib/data-api";
 import { endSession, signedInUser, startSession } from "@/lib/session";
-import { approvalToken, rescueWorkflow, type Decision } from "@/workflows/rescue";
+import { approvalToken, rescueWorkflow } from "@/workflows/rescue";
 
 const SCENARIOS = ["faulty", "too_many_fields", "correct", "injection", "no_request", "deleted"];
 
@@ -59,6 +60,26 @@ export async function letThrough(workflowRunId: string, note: string): Promise<R
   const reason = String(note).trim().slice(0, 500);
   if (!reason) return { error: "Say why this was intended, so there is a record." };
   return decide(workflowRunId, (by) => ({ action: "let-through", by, note: reason }));
+}
+
+// For deleted records: the administrator brings them back, then this looks again.
+export async function keepOnHold(workflowRunId: string): Promise<Result> {
+  return decide(workflowRunId, (by) => ({ action: "keep", by }));
+}
+
+export async function checkAgain(workflowRunId: string): Promise<Result> {
+  return decide(workflowRunId, (by) => ({ action: "check-again", by }));
+}
+
+// Demo only: plays the administrator, in the simulated Salesforce.
+export async function actAsAdministrator(dataRunId: string): Promise<Result> {
+  if (!(await signedInUser())) return { error: "Sign in again." };
+  try {
+    await undeleteForDemo(String(dataRunId));
+    return { ok: true };
+  } catch {
+    return { error: "The data service didn’t answer. Try again." };
+  }
 }
 
 // A real attempt to break the rule, for the demo. It goes straight to the data
