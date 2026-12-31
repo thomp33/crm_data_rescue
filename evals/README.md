@@ -4,17 +4,20 @@
 
 A **miss** is bad data let through. A **false alarm** is a good night held for a person. Misses matter more.
 
-## Results, 28 December 2026
+## Results, 28 and 31 December 2026
 
 | Run | AI alone | AI with the code rules |
 | --- | --- | --- |
 | 1. First version, 10 cases | 41 of 49, 8 misses | not measured |
 | 2. After the code rules | 58 of 60, 2 misses | 60 of 60 |
 | 3. Same rules, plain field names | 56 of 60, 2 misses, 2 false alarms | 58 of 60, no misses, 2 false alarms |
+| 4. After pull request 1 (31 December) | 56 of 60, 3 misses, 1 false alarm | 59 of 60, no misses, 1 false alarm |
 
 Checks take about 1.2 seconds and cost $0.0003 each.
 
-Explanations: the numbers are checked in code. Wording was good in 7 of 9 tries, then 6 of 9 with stricter checks. The rest used a technical word or mentioned a zero. Zeros are now removed in code.
+Explanations: the numbers are checked in code. Wording was good in 7 of 9 tries, then 6 of 9 with stricter checks, and 6 of 9 again in run 4. The rest used a technical word, mentioned a zero, or had wrong numbers and were replaced by plain text. Zeros are now removed in code.
+
+The worst one, in run 4, had the right numbers and a false sentence: nobody had asked to be erased, and it said 15 contacts "will also stay erased". Code now refuses that wording and shows the plain text. Other false sentences could still get through, which is why a person sees the counts and approves.
 
 Fallback: with the main model broken, or its provider shut off, Google's model answered both times.
 
@@ -24,6 +27,6 @@ The AI is good at "does this look odd?" and poor at noticing what is missing. It
 
 ## Read these results with care
 
-- The rules were written after seeing run 1, and runs 2 and 3 use the same cases. New kinds of mistake will do worse.
+- The rules were written after seeing run 1, and runs 2 to 4 use the same cases. New kinds of mistake will do worse.
 - On these 12 cases, the code rules alone would also have given every right answer. The AI earns its place by explaining what happened, reading the job's instructions, and judging what no rule covers. That last part needs harder cases to prove.
 - The nights are invented. The real test is to watch a customer's jobs without holding anything.

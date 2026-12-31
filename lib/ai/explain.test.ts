@@ -20,15 +20,15 @@ const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 1, text: 1, reasoning: undefined },
 };
-const answers = (contacts: number) =>
+const answers = (contacts: number, explanation = "An explanation from the AI.", stayErased = 1) =>
   new MockLanguageModelV4({
     doStream: async () => ({
       stream: simulateReadableStream({
         chunks: [
           { type: "text-start", id: "1" },
           { type: "text-delta", id: "1", delta: JSON.stringify({
-            explanation: "An explanation from the AI.",
-            proposal: { contactsToRestore: contacts, accountsToRestore: 1, peopleWhoStayErased: 1 },
+            explanation,
+            proposal: { contactsToRestore: contacts, accountsToRestore: 1, peopleWhoStayErased: stayErased },
             correctedQuery: "SELECT Id FROM Contact WHERE Id IN :requested",
           }) },
           { type: "text-end", id: "1" },
@@ -50,6 +50,14 @@ test("replaces it when the numbers are wrong, or the AI is down", async () => {
   assert.match(wrong.text, /1 other contact and the details of 1 account/);
   const down = new MockLanguageModelV4({ doStream: async () => { throw new Error("down"); } });
   assert.equal((await explain(changes, () => {}, down)).by, "code");
+});
+
+test("replaces it when it talks about erased people and nobody asked", async () => {
+  const nobodyAsked = { ...changes, erasureRequests: [] };
+  const wrong = await explain(nobodyAsked, () => {}, answers(1, "15 contacts will also stay erased.", 0));
+  assert.equal(wrong.by, "code");
+  assert.doesNotMatch(wrong.text, /eras/i);
+  assert.equal((await explain(nobodyAsked, () => {}, answers(1, "Phones were cleared.", 0))).by, "ai");
 });
 
 test("zeros are left out of the sentence, and real numbers are kept", () => {

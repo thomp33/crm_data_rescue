@@ -151,6 +151,12 @@ export async function explain(
       console.error("explanation numbers don't match the data");
       return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
     }
+    // Right numbers can still come with a wrong sentence. When nobody asked to be erased,
+    // the AI once said that 15 contacts "will stay erased", so that wording is refused too.
+    if (counts.stayErased === 0 && /\beras/i.test(answer.explanation)) {
+      console.error("explanation mentions erasure when nobody asked");
+      return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
+    }
     return {
       text: tidy(answer.explanation) + alsoGone,
       correctedQuery: answer.correctedQuery,
