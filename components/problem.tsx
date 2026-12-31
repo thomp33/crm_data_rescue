@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { letThrough } from "@/app/actions";
+import { actAsAdministrator, checkAgain, keepOnHold, letThrough } from "@/app/actions";
 import { byAccount, useAlert, useRun } from "./run";
-import { count, link, pounds, primary, Problem, secondary } from "./ui";
+import { both, clock, count, link, pounds, primary, Problem, secondary } from "./ui";
 import { isWiped, Value } from "./value";
 
 export function ProblemScreen() {
@@ -14,7 +14,7 @@ export function ProblemScreen() {
   const { checked, explained, end } = state;
   if (!checked) return error ? null : <h1 className="display text-4xl">Checking last night&rsquo;s copy&hellip;</h1>;
   if (!alert) return <Nothing id={id} title="There is no problem to look at" text={checked.reason} />;
-  if (!alert.open) return <Nothing id={id} title={end?.outcome === "expired" ? "Nobody decided in time" : end?.outcome === "failed" ? "This check stopped" : "This has been decided"} text={end?.message ?? "The dashboard shows where things are now."} />;
+  if (!alert.open) return <Nothing id={id} title={state.recovered ? "They are all back" : end?.outcome === "expired" ? "Nobody decided in time" : end?.outcome === "failed" ? "This check stopped" : "This has been decided"} text={end?.message ?? "The dashboard shows where things are now."} />;
 
   const damaged = alert.contacts + alert.accounts > 0;
   const harmed = damaged || alert.missing > 0;
@@ -104,7 +104,7 @@ function AskedAndWiped({ asked, contacts }: { asked: number; contacts: number })
   if (asked === 0 || contacts <= asked) return null;
   return (
     <section className="mt-8">
-      <h2 className="text-xl font-semibold">{count(asked, "contact")} asked to be erased. The job wiped {contacts}.</h2>
+      <h2 className="text-xl font-semibold">{count(asked, "contact")} asked to be erased. {contacts} were wiped.</h2>
       <div aria-hidden="true" className="mt-3 flex max-w-xl flex-wrap gap-1">
         {Array.from({ length: contacts }, (_, i) => <span key={i} className={`size-5 ${i < asked ? "bg-ink" : "border-2 border-alarm"}`} />)}
       </div>
@@ -182,6 +182,49 @@ function Example() {
   );
 }
 
+// Waiting for the administrator. Last night's copy is accepted only when a new look
+// finds everything back, so asking too early does no harm.
+function OnHold() {
+  const { id, state, follow } = useRun();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [sentAfter, setSentAfter] = useState<number | null>(null);
+  const [pending, start] = useTransition();
+  const { kept, rechecked, checked } = state;
+  // The answer comes from the run, a moment after the click.
+  const checking = pending || sentAfter === (rechecked?.at ?? 0);
+
+  const check = () => start(async () => {
+    const result = await checkAgain(id);
+    if ("error" in result) return setProblem(result.error);
+    setProblem(null);
+    setSentAfter(rechecked?.at ?? 0);
+    follow();
+  });
+  const act = () => start(async () => {
+    const result = await actAsAdministrator(checked!.dataRunId);
+    setProblem("error" in result ? result.error : null);
+    setRestored(!("error" in result));
+  });
+
+  return (
+    <div className="mb-8 max-w-prose">
+      <h2 className="text-xl font-semibold">On hold while your administrator restores them</h2>
+      <p className="mt-2">Kept by {kept!.by}, {clock(kept!.at)}. Your reports still use the last good copy. This check waits one day in total.</p>
+      <p className="mt-2" aria-live="polite">
+        {checking ? "" : rechecked && (rechecked.missing ? `Checked at ${clock(rechecked.at)}: ${both(rechecked.missing.contacts, rechecked.missing.accounts) || "nothing"} still missing.` : "Salesforce couldn’t be checked. Nothing has changed. Try again.")}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <button type="button" disabled={checking} onClick={check} className={primary}>{checking ? "Checking…" : "Check again"}</button>
+        {restored
+          ? <p className="text-sm text-quiet">Demo: the administrator has restored them.</p>
+          : <button type="button" disabled={checking} onClick={act} className={link}>Demo: act as the administrator and restore them</button>}
+      </div>
+      {problem && <Problem>{problem}</Problem>}
+    </div>
+  );
+}
+
 function Decide({ damaged }: { damaged: boolean }) {
   const { id, state, follow } = useRun();
   const router = useRouter();
@@ -191,6 +234,15 @@ function Decide({ damaged }: { damaged: boolean }) {
   const [pending, start] = useTransition();
   const ready = Boolean(state.waiting);
   const canAccept = state.checked?.canAccept ?? false;
+  const { missing, canRecheck } = state.checked ?? {};
+  // Nothing to restore from here, so the way forward is the administrator.
+  const deleted = !damaged && Boolean(canRecheck) && (missing?.contacts ?? 0) + (missing?.accounts ?? 0) > 0;
+
+  const keep = () => start(async () => {
+    const result = await keepOnHold(id);
+    setProblem("error" in result ? result.error : null);
+    if (!("error" in result)) follow();
+  });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,8 +257,10 @@ function Decide({ damaged }: { damaged: boolean }) {
   if (!ready) return <p className="mt-10 text-quiet">You can decide as soon as the explanation is ready.</p>;
   return (
     <section className="mt-10 border-t-2 border-ink pt-6">
+      {deleted && state.kept && <OnHold />}
       <div className="flex flex-wrap gap-3">
         {damaged && <Link href={`/app/${id}/fix`} className={primary}>Review the fix</Link>}
+        {deleted && !state.kept && <button type="button" disabled={pending} onClick={keep} className={primary}>{pending ? "Saving…" : "Keep on hold, I’ve asked my administrator"}</button>}
         {!asking && <button type="button" disabled={!canAccept} onClick={() => setAsking(true)} className={secondary}>This was intended</button>}
       </div>
       {!canAccept && <p className="mt-3 text-sm text-quiet">&ldquo;This was intended&rdquo; needs the next version of the data API.</p>}

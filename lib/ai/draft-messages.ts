@@ -7,7 +7,7 @@ const messagesSchema = z.object({
 });
 
 export type Messages = { salesReps: string; administrator: string } & { by: "ai" | "code"; model: string; costUsd: number };
-export type MessageFacts = { asked: number; job: string; lost: string; nights: number; wiped: { contacts: number; accounts: number }; restored: { contacts: number; accounts: number }; leftOut: number; explanation: string; correctedQuery: string | null };
+export type MessageFacts = { asked: number; job: string; lost: string; nights: number; wiped: { contacts: number; accounts: number }; restored: { contacts: number; accounts: number }; leftOut: number; outside?: number; explanation: string; correctedQuery: string | null };
 
 const prompt = `You draft a short message for a sales operations manager to send to their Salesforce administrator, after wiped data was restored.
 
@@ -31,8 +31,10 @@ export function plainMessages(f: MessageFacts): Pick<Messages, "salesReps" | "ad
     [n.contacts && s(n.contacts, "contact"), n.accounts && s(n.accounts, "account")].filter(Boolean).join(" and ") || "no records";
   const some = f.leftOut > 0;
   return {
-    salesReps: `Yesterday a data job wiped the ${f.lost} of ${list(f.wiped)} in Salesforce by mistake. ${some ? `We have restored ${list(f.restored)}` : "They have now been restored"}, so you can call and email as usual. You don't need to do anything.`,
-    administrator: `${f.asked > 0 ? `Yesterday's erasure job was meant to cover ${s(f.asked, "contact")}, but it also wiped ${list(f.wiped)}.` : `Yesterday the ${f.job} cleared the ${f.lost} of ${list(f.wiped)}. Nobody asked for that, and it isn't what the job usually does.`} We have restored ${some ? list(f.restored) : "them"}. Please check the job before it runs again.${f.correctedQuery ? " A suggested query is below." : ""}`,
+    salesReps: `Yesterday ${f.outside ? "something" : "a data job"} wiped the ${f.lost} of ${list(f.wiped)} in Salesforce by mistake. ${some ? `We have restored ${list(f.restored)}` : "They have now been restored"}, so you can call and email as usual. You don't need to do anything.`,
+    administrator: f.outside
+      ? `Yesterday ${list(f.wiped)} lost their ${f.lost}, and nobody asked for that. ${s(f.outside, "record")} ${f.outside === 1 ? "was" : "were"} last changed by something other than the ${f.job}. We have restored ${some ? list(f.restored) : "them"}. Please find out what else changed data yesterday, before it runs again.`
+      : `${f.asked > 0 ? `Yesterday's erasure job was meant to cover ${s(f.asked, "contact")}, but it also wiped ${list(f.wiped)}.` : `Yesterday the ${f.job} cleared the ${f.lost} of ${list(f.wiped)}. Nobody asked for that, and it isn't what the job usually does.`} We have restored ${some ? list(f.restored) : "them"}. Please check the job before it runs again.${f.correctedQuery ? " A suggested query is below." : ""}`,
   };
 }
 
@@ -50,6 +52,8 @@ function numbersAreRight(f: MessageFacts, text: string) {
 //
 // Drafts only. Nothing in this app sends a message.
 export async function draftMessages(facts: MessageFacts, model: LanguageModel | "off" = models.explainer.primary): Promise<Messages> {
+  // The AI would blame the only job it is told about.
+  if (facts.outside) return { ...plainMessages(facts), by: "code", model: "not needed", costUsd: 0 };
   try {
     if (model === "off") throw new Error("AI switched off");
     const result = await generateText({

@@ -50,7 +50,8 @@ flowchart LR
 - **The AI never sees names or contact details,** only counts and the job's query.
 - **It works without a request.** Most jobs run with nobody asking. Each one is compared with its own earlier nights, so a usual number of an unusual change is still caught.
 - **Code has the final say on anything that only needs counting.** The first evals found the AI missing 8 of 49. Rules now catch those, and the AI judges what is in between.
-- **Deleted records are a separate question.** Comparing two copies row by row can't see a row that is gone. Found while writing the design for a data lake, and fixed with `missing_records` in `db/api.sql`. The copy is held; putting deleted records back isn't built yet.
+- **Deleted records are a separate question.** Comparing two copies row by row can't see a row that is gone. Found while writing the design for a data lake, and fixed with `missing_records` in `db/api.sql`. The copy is held while the administrator restores them in Salesforce. **Check again** accepts it only once they are all back. Restoring them from this app isn't built yet.
+- **Damage counts whoever edited last.** Salesforce keeps one name per record, so a rep's edit could hide what a job wiped. Any detail wiped without a request can be restored, and more than five wiped outside the job hold the copy.
 - **The risk level is a rule, not an AI opinion,** so the same damage always gets the same level.
 - **Every run has its own copy of the data,** so two visitors can't affect each other.
 

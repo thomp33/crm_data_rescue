@@ -22,6 +22,7 @@ export type RunEvent =
       jobName: string;
       jobQuery: string;
       canAccept: boolean;
+      canRecheck?: boolean;
       jobChanged: number;
       fieldsWiped: string[];
       evidence: Evidence | null;
@@ -33,7 +34,10 @@ export type RunEvent =
   | { type: "explain-text"; text: string }
   | { type: "explained"; correctedQuery: string | null; by: "ai" | "code"; model: string; costUsd: number; ms: number }
   | { type: "waiting"; contacts: number; accounts: number }
+  | { type: "kept"; by: string; at: number }
+  | { type: "rechecked"; at: number; missing: { contacts: number; accounts: number } | null }
+  | { type: "recovered"; by: string; at: number; contacts: number; accounts: number }
   | { type: "restored"; by: string; at: number; contacts: number; accounts: number; leftOut: number; ms: number }
   | { type: "let-through"; by: string; at: number; note: string }
   | { type: "messages"; salesReps: string; administrator: string; by: "ai" | "code"; model: string; costUsd: number }
-  | { type: "end"; outcome: "accepted" | "restored" | "expired" | "failed"; message?: string };
+  | { type: "end"; outcome: "accepted" | "restored" | "recovered" | "expired" | "failed"; message?: string };

@@ -8,6 +8,8 @@
 //   POST /verdict          record the AI's verdict: hold the extract or let it through
 //   POST /restore          restore approved records
 //   POST /accept           let a held extract through, with a reason
+//   POST /recheck          look again for deleted records, and accept once they are back
+//   POST /demo/undelete    demo only: the administrator restores the deleted records
 //   POST /reset            start a new run with fresh data
 //
 // Decision: the rules (who must stay erased, what can be restored) are in
@@ -101,6 +103,7 @@ const routes = {
        from rescue.missing_records where run_id = $1`, [run.id]);
     return {
       run,
+      canRecheck: true, // So the app knows this version has /recheck.
       missing: missing.rows[0],
       totals: totals.rows[0],
       history: { nights: nights.rows[0].n, usual: usual.rows },
@@ -195,6 +198,22 @@ const routes = {
     check(isText(b.note, 500), "note is required, up to 500 characters");
     const { rows } = await db().query("select * from rescue.accept_extract($1, $2, $3)", [b.runId, b.approvedBy, b.note]);
     return { run: publicRun(rows[0]) };
+  },
+
+  "POST /recheck": async (b) => {
+    check(UUID.test(b.runId), "runId must be a run ID");
+    check(isText(b.approvedBy, 100), "approvedBy is required");
+    const { rows } = await db().query("select * from rescue.recheck_extract($1, $2)", [b.runId, b.approvedBy]);
+    const missing = await db().query(
+      `select count(*) filter (where object = 'Contact')::int as contacts, count(*) filter (where object = 'Account')::int as accounts
+       from rescue.missing_records where run_id = $1 and not erasure_requested`, [b.runId]);
+    return { run: publicRun(rows[0]), missing: missing.rows[0] };
+  },
+
+  "POST /demo/undelete": async (b) => {
+    const run = await findRun(b.runId);
+    await db().query("select rescue.demo_undelete($1)", [run.id]);
+    return { run };
   },
 
   "POST /reset": async (b) => {

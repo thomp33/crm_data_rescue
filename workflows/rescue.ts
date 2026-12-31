@@ -2,13 +2,11 @@ import { createHook, FatalError, getStepMetadata, getWorkflowMetadata, getWritab
 import { detect } from "@/lib/ai/detect";
 import { draftMessages, type MessageFacts } from "@/lib/ai/draft-messages";
 import { explain, restoreCounts } from "@/lib/ai/explain";
-import { acceptExtract, DataApiError, getChanges, recordVerdict, restoreRecords, startRun } from "@/lib/data-api";
-import { damaged, evidence, fieldWords } from "@/lib/evidence";
+import { waitForDecision, type Decision } from "@/lib/approval";
+import { acceptExtract, DataApiError, getChanges, recheckExtract, recordVerdict, restoreRecords, startRun } from "@/lib/data-api";
+import { damaged, evidence, fieldWords, outsideTheJob } from "@/lib/evidence";
 import type { RunEvent, StepId } from "@/lib/events";
 
-export type Decision =
-  | { action: "restore"; by: string; leaveOut: string[] }
-  | { action: "let-through"; by: string; note: string };
 export const approvalToken = (workflowRunId: string) => `approval:${workflowRunId}`;
 
 // Check the extract, hold it if it looks wrong, explain, wait for a person, then act.
@@ -33,10 +31,17 @@ export async function rescueWorkflow(scenario: string, aiOn: boolean) {
     const explained = await explainChanges(runId, aiOn);
     await waitForPerson(checked.contacts, checked.accounts);
 
-    const decision = await Promise.race([approval, sleep("1 day").then(() => null)]);
+    const decision = await waitForDecision(approval, sleep("1 day"), {
+      keep: (by) => keepOnHold(by, checked),
+      checkAgain: (by) => checkAgain(runId, by, checked),
+    });
     if (!decision) {
       await finish({ type: "end", outcome: "expired" });
       return { outcome: "expired" as const };
+    }
+    if (decision === "recovered") {
+      await finish({ type: "end", outcome: "recovered" });
+      return { outcome: "recovered" as const };
     }
     if (decision.action === "let-through") {
       await letThrough(runId, decision.by, decision.note);
@@ -49,7 +54,7 @@ export async function rescueWorkflow(scenario: string, aiOn: boolean) {
     const recordIds = checked.recordIds.filter((id) => !leaveOut.has(id));
     const restored = await restore(runId, recordIds, decision.by, checked.recordIds.length - recordIds.length);
     const wiped = { contacts: checked.contacts, accounts: checked.accounts };
-    await draft({ asked: checked.asked, job: checked.jobName, lost: checked.lost, nights: checked.nights, wiped, restored, leftOut: checked.recordIds.length - recordIds.length, ...explained }, aiOn);
+    await draft({ asked: checked.asked, job: checked.jobName, lost: checked.lost, nights: checked.nights, wiped, restored, leftOut: checked.recordIds.length - recordIds.length, outside: checked.outside, ...explained }, aiOn);
     await finish({ type: "end", outcome: "restored" });
     return { outcome: "restored" as const };
   } catch (error) {
@@ -116,7 +121,9 @@ async function checkAndHold(runId: string, aiOn: boolean) {
   const held = run.status !== "accepted";
   const { jobName, jobQuery } = changes.run;
   const mine = changes.summary.filter((c) => c.changedBy === jobName);
-  const wiped = (object: string) => mine.filter((c) => c.object === object && c.changeType === "wiped").reduce((n, c) => n + c.records, 0);
+  const { contacts, accounts } = restoreCounts(changes);
+  // Wiped on request, whoever edited the record last. The rest of what was wiped is damage.
+  const covered = changes.summary.filter((c) => c.object === "Contact" && c.changeType === "wiped").reduce((n, c) => n + c.recordsWithARequest, 0);
   // A record that was both edited and wiped counts once.
   const touched = (object: string) => Math.max(0, ...mine.filter((c) => c.object === object).map((c) => c.records));
   const found = evidence(changes);
@@ -128,8 +135,8 @@ async function checkAndHold(runId: string, aiOn: boolean) {
     reason: detection.reason,
     held,
     asked: changes.erasureRequests.length,
-    contactsChanged: wiped("Contact"),
-    accountsChanged: wiped("Account"),
+    contactsChanged: contacts + covered,
+    accountsChanged: accounts,
     jobChanged: touched("Contact") + touched("Account"),
     fieldsWiped: damaged(changes),
     evidence: found,
@@ -138,15 +145,15 @@ async function checkAndHold(runId: string, aiOn: boolean) {
     jobName,
     jobQuery,
     canAccept: Boolean(changes.totals),
+    canRecheck: Boolean(changes.canRecheck),
     model: detection.model,
     costUsd: detection.costUsd,
     ms,
   });
   if (held) await emit(step("hold", "running"), step("hold", "done"));
 
-  const { contacts, accounts } = restoreCounts(changes);
   const lost = fieldWords(contacts > 0 ? damaged(changes) : damaged(changes, "Account"));
-  return { held, jobName, lost, nights: found?.nights ?? 0, contacts, accounts, asked: changes.erasureRequests.length, recordIds: changes.restorable.map((r) => r.id) };
+  return { held, jobName, lost, nights: found?.nights ?? 0, outside: outsideTheJob(changes), missing: { contacts: changes.missing?.contacts ?? 0, accounts: changes.missing?.accounts ?? 0 }, contacts, accounts, asked: changes.erasureRequests.length, recordIds: changes.restorable.map((r) => r.id) };
 }
 
 async function explainChanges(runId: string, aiOn: boolean) {
@@ -166,6 +173,34 @@ async function explainChanges(runId: string, aiOn: boolean) {
 async function waitForPerson(contacts: number, accounts: number) {
   "use step";
   await emit(step("approve", "running"), { type: "waiting", contacts, accounts });
+}
+
+type Held = { contacts: number; accounts: number; missing: { contacts: number; accounts: number } };
+const waiting = ({ contacts, accounts }: Held): RunEvent => ({ type: "waiting", contacts, accounts });
+
+async function keepOnHold(by: string, held: Held) {
+  "use step";
+  await emit({ type: "kept", by, at: Date.now() }, waiting(held));
+}
+
+// True once everything deleted is back and the copy has been accepted.
+async function checkAgain(runId: string, by: string, held: Held) {
+  "use step";
+  let found;
+  try {
+    found = await recheckExtract({ runId, approvedBy: by });
+  } catch (error) {
+    // Looking again is safe to repeat, so a failure must not end the hold.
+    console.error("check again failed", error instanceof Error ? error.name : "unknown");
+    await emit({ type: "rechecked", at: Date.now(), missing: null }, waiting(held));
+    return false;
+  }
+  if (found.run.status === "accepted") {
+    await emit(step("approve", "done"), { type: "recovered", by, at: Date.now(), ...held.missing });
+    return true;
+  }
+  await emit({ type: "rechecked", at: Date.now(), missing: found.missing }, waiting(held));
+  return false;
 }
 
 async function restore(runId: string, recordIds: string[], by: string, leftOut: number) {

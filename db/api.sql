@@ -10,11 +10,13 @@
 begin;
 set local search_path = rescue;
 
--- Records damaged by the job: something was wiped, and the person did not ask for it.
+-- Damaged records: something was wiped, and the person did not ask for it.
+-- Decision: whoever changed the record last. Salesforce keeps one name per record, so
+-- a rep's edit after the job hid the damage, and the restore then lost the good copy.
+-- Something a rep cleared on purpose is listed too: a person can leave it out.
 create or replace view restorable_records as
 select distinct c.run_id, c.object, c.record_id, c.account_id
 from extract_changes c
-join runs r on r.id = c.run_id and r.job_name = c.changed_by
 where c.change_type = 'wiped' and not c.erasure_requested;
 
 -- Records in the good copy that tonight's extract no longer has: deleted in
@@ -68,7 +70,7 @@ where c.change_type = 'wiped' and not c.erasure_requested
 -- Records what the AI decided. Only 'normal' lets the extract through, and even
 -- then the safety net holds it if one job changed more than 25 records, or
 -- cleared something nobody asked for and it has never cleared before, or if
--- records are missing.
+-- anything else cleared details of more than 5 records, or if records are missing.
 -- Decision: people delete a contact now and then, so up to 5 may go. Not one with
 -- an open deal, and never an account. lib/evidence.ts has the same rule.
 create or replace function record_verdict(p_run uuid, p_verdict text, p_reason text, p_cost numeric default 0)
@@ -77,6 +79,7 @@ language plpgsql set search_path = rescue as $$
 declare
   v_run     runs;
   v_changed integer;
+  v_outside integer;
 begin
   select * into v_run from runs where id = p_run for update;
   if not found then
@@ -89,8 +92,12 @@ begin
 
   select count(distinct record_id) into v_changed
   from extract_changes where run_id = p_run and changed_by = v_run.job_name;
+  -- Wiped by anything but the job. Reps clear a detail now and then, so up to 5 may go.
+  select count(distinct record_id) into v_outside
+  from extract_changes where run_id = p_run and changed_by <> v_run.job_name
+    and change_type = 'wiped' and not erasure_requested;
 
-  if p_verdict = 'normal' and v_changed <= 25
+  if p_verdict = 'normal' and v_changed <= 25 and v_outside <= 5
      and not exists (select 1 from unusual_wipes where run_id = p_run)
      and not exists (select 1 from missing_records where run_id = p_run and not erasure_requested
                        and (object = 'Account' or open_deal_value > 0))
@@ -206,6 +213,57 @@ begin
   returning * into v_run;
   return v_run;
 end;
+$$;
+
+-- For deleted records. The administrator brings them back in Salesforce, outside this
+-- app, so this looks again. The copy is accepted only when nothing is missing or
+-- damaged any more. Until then it stays held.
+create or replace function recheck_extract(p_run uuid, p_by text)
+returns runs
+language plpgsql set search_path = rescue as $$
+declare
+  v_run     runs;
+  v_missing text[];
+begin
+  select * into v_run from runs where id = p_run for update;
+  if not found then
+    raise exception 'This run no longer exists' using errcode = 'DR404';
+  end if;
+  -- Running it twice changes nothing.
+  if v_run.status = 'accepted' and v_run.decided_by is not null then
+    return v_run;
+  end if;
+  if v_run.status <> 'held' then
+    raise exception 'Only a held extract can be checked again' using errcode = 'DR409';
+  end if;
+
+  -- Someone who asked to be erased is never copied back, even if Salesforce has them again.
+  select coalesce(array_agg(record_id), '{}') into v_missing
+  from missing_records where run_id = p_run and not erasure_requested;
+  insert into incoming_contacts select * from sf_contacts where run_id = p_run and id = any (v_missing);
+  insert into incoming_accounts select * from sf_accounts where run_id = p_run and id = any (v_missing);
+
+  if exists (select 1 from missing_records where run_id = p_run and not erasure_requested)
+     or exists (select 1 from restorable_records where run_id = p_run) then
+    return v_run;
+  end if;
+
+  perform accept_incoming(p_run, '{}');
+  update runs
+  set status = 'accepted', decided_by = p_by, decided_at = now(), decision_note = 'The deleted records are back in Salesforce'
+  where id = p_run
+  returning * into v_run;
+  return v_run;
+end;
+$$;
+
+-- Demo only: stands in for the administrator using Salesforce's Recycle Bin.
+create or replace function demo_undelete(p_run uuid) returns void
+language sql set search_path = rescue as $$
+  insert into sf_contacts select * from current_contacts where run_id = p_run
+    and id in (select record_id from missing_records where run_id = p_run and not erasure_requested) on conflict do nothing;
+  insert into sf_accounts select * from current_accounts where run_id = p_run
+    and id in (select record_id from missing_records where run_id = p_run and not erasure_requested) on conflict do nothing;
 $$;
 
 commit;

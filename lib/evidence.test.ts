@@ -55,3 +55,28 @@ test("deleting someone who asked to be erased counts as erasing them", () => {
   });
   assert.equal(mustHold(changes), null);
 });
+
+const staff = (over: object) => ({ changedBy: "staff", object: "Contact", changeType: "wiped", records: 40, recordsWithARequest: 0, fields: ["Email"], ...over });
+
+test("details cleared outside the job are held too, and a few are not", () => {
+  const outside = (records: number) => night({ contactsWithOpenDeals: records, summary: [line("edited", 20, ["Title"]), staff({ records })] });
+  assert.match(mustHold(outside(40))!, /40 records .* outside the job/);
+  assert.equal(mustHold(outside(5)), null);
+  assert.ok(mustHold(outside(6)));
+  const asked = night({
+    erasureRequests: ["1", "2"],
+    summary: [{ ...line("wiped", 2, ["Email"]), recordsWithARequest: 2 }, staff({})],
+  });
+  assert.match(mustHold(asked)!, /outside the job/, "a job that did well doesn't hide it");
+  const { findings } = evidence(outside(40))!;
+  assert.deepEqual(findings.map((f) => f.ok), [false, false, false]);
+  assert.match(findings[2].answer, /lost their email/);
+});
+
+test("someone erased by the job and edited by a rep afterwards wasn't missed", () => {
+  const changes = night({
+    erasureRequests: ["1", "2"],
+    summary: [{ ...line("wiped", 1, ["Email"]), recordsWithARequest: 1 }, staff({ records: 1, recordsWithARequest: 1 })],
+  });
+  assert.equal(mustHold(changes), null);
+});

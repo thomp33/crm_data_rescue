@@ -9,7 +9,7 @@ import { both, clock, count, duration, link, secondary } from "./ui";
 
 export function DoneScreen() {
   const { id, state, error } = useRun();
-  const { restored, letThrough, checked, steps, end, messages, explained } = state;
+  const { restored, letThrough, recovered, checked, steps, end, messages, explained } = state;
   if (end?.outcome === "failed" && !restored) {
     return (
       <>
@@ -19,7 +19,7 @@ export function DoneScreen() {
       </>
     );
   }
-  const decided = restored ?? letThrough;
+  const decided = restored ?? letThrough ?? recovered;
   if (!checked || !decided) {
     if (error) return null;
     return steps.approve?.ended || !steps.approve
@@ -38,10 +38,11 @@ export function DoneScreen() {
   return (
     <>
       <div aria-live="polite">
-        <h1 className="display text-4xl text-mended sm:text-6xl">{restored ? `${both(restored.contacts, restored.accounts)} restored` : "Changes let through"}</h1>
+        <h1 className="display text-4xl text-mended sm:text-6xl">{restored ? `${both(restored.contacts, restored.accounts)} restored` : recovered ? `${both(recovered.contacts, recovered.accounts)} back` : "Changes let through"}</h1>
         <ul className="mt-5 space-y-1 text-lg">
           {restored && <li>✓ Salesforce updated</li>}
-          <li>✓ Reports updated</li>
+          {recovered && <li>✓ Back in Salesforce, restored by your administrator</li>}
+          <li>✓ {recovered ? "Reports never lost them, and now use last night’s copy" : "Reports updated"}</li>
         </ul>
       </div>
 

@@ -28,3 +28,11 @@ test("a draft with a number that isn't in the facts is replaced", async () => {
   assert.equal((await draftMessages(facts, says("2 contacts were wiped by mistake."))).by, "ai");
   assert.equal((await draftMessages(facts, says("8 contacts were wiped by mistake."))).by, "code");
 });
+
+test("damage from outside the job isn't blamed on the job", async () => {
+  const unused = new MockLanguageModelV4({ doGenerate: async () => { throw new Error("should not be called"); } });
+  const m = await draftMessages({ ...facts, outside: 2 }, unused);
+  assert.equal(m.model, "not needed");
+  assert.match(m.administrator, /2 .*something other than the GDPR erasure job/);
+  assert.doesNotMatch(m.salesReps, /data job/);
+});

@@ -16,6 +16,9 @@ export type RunState = {
   waiting?: Of<"waiting">;
   restored?: Of<"restored">;
   letThrough?: Of<"let-through">;
+  kept?: Of<"kept">;
+  rechecked?: Of<"rechecked">;
+  recovered?: Of<"recovered">;
   messages?: Of<"messages">;
   end?: Of<"end">;
 };
@@ -108,6 +111,7 @@ export function RunProvider({ id, children }: { id: string; children: React.Reac
 
   const held = state.checked?.held ?? false;
   const restored = Boolean(state.restored);
+  const recheckedAt = state.rechecked?.at;
   const dataRunId = state.checked?.dataRunId;
   useEffect(() => {
     if (!held || !dataRunId) return;
@@ -122,7 +126,7 @@ export function RunProvider({ id, children }: { id: string; children: React.Reac
       }
     })();
     return () => stop.abort();
-  }, [held, restored, dataRunId, reads]);
+  }, [held, restored, recheckedAt, dataRunId, reads]);
 
   const follow = useCallback(() => setConnection((n) => n + 1), []);
   const readAgain = useCallback(() => setReads((n) => n + 1), []);

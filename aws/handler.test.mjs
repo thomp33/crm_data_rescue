@@ -215,6 +215,83 @@ test("wiped and deleted on the same night: the restore keeps the deleted ones in
   assert.equal((await call("GET", "/records")).missing.length, 1);
 });
 
+// Changes a contact in Salesforce before the nightly copy, so in both.
+const beforeTheCopy = async (set, by, where) => {
+  for (const t of ["sf_contacts", "incoming_contacts"]) {
+    await sql.query(`update rescue.${t} set ${set}, last_modified_by = $2, last_modified_at = now() where run_id = $1 and id in (${mine(where)})`, [run.id, by]);
+  }
+};
+
+test("a rep's edit doesn't hide what the job wiped", async () => {
+  const [edited, leftOut] = (await call("GET", "/changes")).restorable.filter((x) => x.object === "Contact").map((x) => x.id);
+  await beforeTheCopy("job_title = 'Edited by a rep'", "rep.morgan", `select '${edited}' union select '${leftOut}'`);
+  await hold(run.id);
+  const good = await rows(`select id, email from current_contacts where id in ('${edited}', '${leftOut}') order by id`);
+  const recordIds = (await call("GET", "/changes")).restorable.map((x) => x.id);
+  assert.equal(recordIds.length, 43);
+  await call("POST", "/restore", { runId: run.id, recordIds: recordIds.filter((id) => id !== leftOut), approvedBy: "x" });
+  assert.deepEqual(await rows(`select id, email from current_contacts where id in ('${edited}', '${leftOut}') order by id`), good, "the good copy is never lost");
+  assert.deepEqual(await one(`select email, job_title from sf_contacts where id = '${edited}'`), { email: good.find((g) => g.id === edited).email, job_title: "Edited by a rep" });
+});
+
+test("damage from outside the job is held even if the AI says it is normal, and can be restored", async () => {
+  run = (await reset("correct")).run;
+  await beforeTheCopy("email = null, phone = null", "another.integration", "select id from current_contacts where open_deal_value > 0 order by id limit 40");
+  assert.equal(await normal(), "held");
+  const recordIds = (await call("GET", "/changes")).restorable.map((x) => x.id);
+  assert.equal(recordIds.length, 40);
+  await call("POST", "/restore", { runId: run.id, recordIds, approvedBy: "x" });
+  for (const t of ["sf_contacts", "current_contacts"]) assert.equal((await one(`select count(*)::int n from ${t} t where email is null`)).n, 6, t);
+});
+
+test("a few details cleared by reps are normal work", async () => {
+  for (const [n, status] of [[5, "accepted"], [6, "held"]]) {
+    run = (await reset("correct")).run;
+    await beforeTheCopy("phone = null", "rep.silva", `select id from current_contacts where last_modified_by = 'data.import' and id not in (select contact_id from erasure_requests) order by id desc limit ${n}`);
+    assert.equal(await normal(), status, `${n} cleared`);
+  }
+});
+
+test("deleted contacts: keep the hold, check again, and accept only when they are back", async () => {
+  run = (await reset("deleted")).run;
+  const again = () => call("POST", "/recheck", { runId: run.id, approvedBy: "sales.ops" });
+  assert.equal((await call("GET", "/changes")).canRecheck, true);
+  assert.equal((await again()).status, 409, "only when held");
+  await hold(run.id);
+  const still = await again();
+  assert.equal(still.run.status, "held");
+  assert.deepEqual(still.missing, { contacts: 40, accounts: 0 });
+  assert.equal((await one("select count(*)::int n from current_contacts t")).n, 400, "the reports keep them");
+  // The administrator gets some back, then the rest.
+  await sql.query("insert into rescue.sf_contacts select c.* from rescue.current_contacts c where run_id = $1 and id in (select record_id from rescue.missing_records where run_id = $1 order by 1 limit 10)", [run.id]);
+  assert.deepEqual((await again()).missing, { contacts: 30, accounts: 0 });
+  assert.equal((await call("POST", "/demo/undelete", { runId: run.id })).status, 200);
+  const back = await again();
+  assert.equal(back.run.status, "accepted");
+  assert.equal(back.run.decidedBy, "sales.ops");
+  for (const t of ["sf_contacts", "incoming_contacts", "current_contacts"]) assert.equal((await one(`select count(*)::int n from ${t} t`)).n, 400, t);
+  assert.deepEqual((await again()).run, back.run, "twice changes nothing");
+});
+
+test("checking again never brings back someone who asked to be erased", async () => {
+  run = (await reset("correct")).run;
+  const { id } = await one("select contact_id id from erasure_requests order by 1 limit 1");
+  await del(id);
+  await hold(run.id);
+  await sql.query("insert into rescue.sf_contacts select * from rescue.current_contacts where run_id = $1 and id = $2", [run.id, id]);
+  assert.equal((await call("POST", "/recheck", { runId: run.id, approvedBy: "x" })).run.status, "accepted");
+  assert.equal((await one(`select count(*)::int n from current_contacts where id = '${id}'`)).n, 0);
+});
+
+test("checking again never accepts a copy that is still damaged", async () => {
+  await del((await call("GET", "/changes")).restorable.find((x) => x.object === "Contact").id);
+  await hold(run.id);
+  await call("POST", "/demo/undelete", { runId: run.id });
+  const r = await call("POST", "/recheck", { runId: run.id, approvedBy: "x" });
+  assert.deepEqual([r.run.status, r.missing], ["held", { contacts: 0, accounts: 0 }]);
+  assert.equal(await wiped("current_contacts"), 0);
+});
+
 test("a new record reaches the reports", async () => {
   run = (await reset("correct")).run;
   await sql.query("insert into rescue.incoming_contacts select run_id, '003DEMO00000999', account_id, 'New', 'Person', 'new@x.example', phone, job_title, 0, last_modified_by, last_modified_at from rescue.incoming_contacts where run_id = $1 order by id limit 1", [run.id]);
