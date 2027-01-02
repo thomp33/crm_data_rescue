@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm test && npm run build",
+  "buildCommand": "tsx evals/try.ts 10 && npm run build",
   "regions": ["lhr1"],
   "functions": {
     "app/api/runs/[[]id[]]/events/route.ts": { "supportsCancellation": true }
