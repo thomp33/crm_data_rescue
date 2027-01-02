@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import type { Changes } from "../data-api";
-import { explain, tidy } from "./explain";
+import { explain, problemWith, tidy, whatHappened } from "./explain";
 
 const changes = {
   run: { id: "r1", jobName: "job", jobQuery: "SELECT Id FROM Contact" },
@@ -20,7 +20,7 @@ const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 1, text: 1, reasoning: undefined },
 };
-const answers = (contacts: number, explanation = "Restore 1 contact and 1 account.", stayErased = 1) =>
+const answers = (contacts: number, explanation = "It also wiped 1 contact and 1 account.", stayErased = 1) =>
   new MockLanguageModelV4({
     doStream: async () => ({
       stream: simulateReadableStream({
@@ -41,7 +41,7 @@ const answers = (contacts: number, explanation = "Restore 1 contact and 1 accoun
 test("shows the AI's explanation when its numbers match the data", async () => {
   const result = await explain(changes, () => {}, answers(1));
   assert.equal(result.by, "ai");
-  assert.equal(result.text, "Restore 1 contact and 1 account.");
+  assert.equal(result.text, "It also wiped 1 contact and 1 account. You can restore 1 contact and 1 account to yesterday's values. The 1 who asked will stay erased.");
 });
 
 test("replaces it when the numbers are wrong, or the AI is down", async () => {
@@ -54,17 +54,15 @@ test("replaces it when the numbers are wrong, or the AI is down", async () => {
 
 test("replaces it when it talks about erased people and nobody asked", async () => {
   const nobodyAsked = { ...changes, erasureRequests: [] };
-  const wrong = await explain(nobodyAsked, () => {}, answers(1, "Restore 1 contact and 1 account. 15 contacts will also stay erased.", 0));
+  const wrong = await explain(nobodyAsked, () => {}, answers(1, "It wiped 1 contact and 1 account, and erased their history.", 0));
   assert.equal(wrong.by, "code");
   assert.doesNotMatch(wrong.text, /eras/i);
-  assert.equal((await explain(nobodyAsked, () => {}, answers(1, "Phones were cleared. Restore 1 contact and 1 account.", 0))).by, "ai");
+  assert.equal((await explain(nobodyAsked, () => {}, answers(1, "Phones were cleared for 1 contact and 1 account.", 0))).by, "ai");
 });
 
-test("replaces it when it stops before saying how much to restore", async () => {
+test("replaces it when it stops before saying how much was damaged", async () => {
   const cutShort = await explain(changes, () => {}, answers(1, "Nobody asked for this change."));
   assert.equal(cutShort.by, "code");
-  const noAdvice = await explain(changes, () => {}, answers(1, "It wiped 1 contact and 1 account."));
-  assert.equal(noAdvice.by, "code");
 });
 
 test("the AI is told plainly that no accounts need restoring", async () => {
@@ -85,6 +83,16 @@ test("the AI is told plainly that no accounts need restoring", async () => {
   });
   await explain({ ...changes, erasureRequests: [], restorable: changes.restorable.slice(0, 1) }, () => {}, model);
   assert.match(seen.at(-1) ?? "", /"canBeRestored":\{"contacts":1,"accounts":0\}/);
+});
+
+test("the AI's own recommendation is dropped, so a swapped number can't reach the reader", () => {
+  assert.equal(whatHappened("It wiped 46 contacts and 3 accounts. I suggest restoring 3 contacts and 40 accounts. The 6 people who asked stay erased."), "It wiped 46 contacts and 3 accounts.");
+  assert.equal(whatHappened("It wiped 20 contacts; I suggest restoring 20 contacts."), "It wiped 20 contacts.");
+});
+
+test("a number that belongs to something else is refused", () => {
+  assert.equal(problemWith("It wiped 1 contact and 1 account.", changes), null);
+  assert.equal(problemWith("It wiped 1 contact, and 7 accounts. That is 1 account.", changes), "a number is wrong");
 });
 
 test("zeros are left out of the sentence, and real numbers are kept", () => {
