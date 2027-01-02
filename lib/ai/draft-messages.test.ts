@@ -11,12 +11,12 @@ test("messages are still written when AI is off or fails", async () => {
     const m = await draftMessages(facts, model);
     assert.equal(m.by, "code");
     assert.match(m.salesReps, /wiped the details of 2 contacts and 3 accounts .* restored 1 contact and 3 accounts/);
-    assert.match(m.administrator, /also wiped 2 contacts and 3 accounts/);
+    assert.match(m.administrator, /also wiped 2 other contacts and the details of 3 accounts/);
     assert.doesNotMatch(m.administrator, /suggested query/);
   }
 });
 
-test("a draft with a number that isn't in the facts is replaced", async () => {
+test("code writes the numbers, and a draft with one is replaced", async () => {
   const says = (text: string) => new MockLanguageModelV4({
     doGenerate: async () => ({
       content: [{ type: "text", text: JSON.stringify({ administrator: text }) }],
@@ -25,8 +25,11 @@ test("a draft with a number that isn't in the facts is replaced", async () => {
       warnings: [],
     }),
   });
-  assert.equal((await draftMessages(facts, says("2 contacts were wiped by mistake."))).by, "ai");
-  assert.equal((await draftMessages(facts, says("8 contacts were wiped by mistake."))).by, "code");
+  const good = await draftMessages(facts, says("Please limit the job to the people who asked."));
+  assert.equal(good.by, "ai");
+  assert.match(good.administrator, /^Yesterday's erasure job was meant to cover 6 contacts, but it also wiped 2 other contacts and the details of 3 accounts\. We have restored 1 contact and 3 accounts\. Please limit/);
+  assert.equal((await draftMessages(facts, says("It wiped 46 contacts by mistake."))).by, "code");
+  assert.equal((await draftMessages(facts, says("It wiped forty contacts by mistake."))).by, "code");
 });
 
 test("damage from outside the job isn't blamed on the job", async () => {
