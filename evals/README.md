@@ -32,6 +32,15 @@ A warning on the live site showed the AI's explanation being refused twice in a 
 
 The cause was ours. We hid the zero, but listed the 3 accounts the contacts belong to, so it counted those.
 
+### 2 January 2027: the administrator message
+
+The same kind of cause. The AI was given the explanation, which says 46 contacts were wiped, and repeated it. Our check refuses 46, because 6 of them had asked. Now code writes what happened and how much, and the AI writes only what to correct, with no numbers.
+
+| Version | Tries | AI text used |
+| --- | --- | --- |
+| The AI wrote the whole message | 8 | 4. The other 4 all said 46 |
+| Code writes the numbers | 25 | 25 |
+
 Fallback: with the main model broken, or its provider shut off, Google's model answered both times.
 
 ## What run 1 taught us
