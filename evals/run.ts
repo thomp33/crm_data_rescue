@@ -21,7 +21,7 @@ const HISTORY = {
   "Marketing list import": { nights: 28, usual: [{ object: "Contact", changeType: "edited", field: "Title", nights: 28, fewest: 14, most: 23 }] },
 };
 
-function toChanges(c: Case): Changes {
+export function toChanges(c: Case): Changes {
   const [contacts, accounts] = c.restore ?? [0, 0];
   const id = (prefix: string, i: number) => `${prefix}DEMO${String(i).padStart(8, "0")}`;
   return {
@@ -123,4 +123,4 @@ async function main() {
   await explainer();
   say(wrong === 0 ? "DONE, no wrong verdicts" : `DONE, ${wrong} wrong verdicts`);
 }
-main();
+

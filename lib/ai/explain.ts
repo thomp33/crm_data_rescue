@@ -92,26 +92,14 @@ export async function explain(
       instructions: explainerPrompt,
       tools: {
         getChanges: tool({
-          description: "What the job was asked to do, the query it used, what it changed, and what can be restored for each account.",
+          description: "What the job was asked to do, the query it used, what it changed, and how many contacts and accounts can be restored.",
           inputSchema: z.object({}),
-          execute: async () => {
-            const perAccount = new Map<string, { contactsToRestore: number; accountDetailsToRestore: boolean }>();
-            for (const r of changes.restorable) {
-              const c = perAccount.get(r.accountId) ?? { contactsToRestore: 0, accountDetailsToRestore: false };
-              if (r.object === "Contact") c.contactsToRestore += 1;
-              else c.accountDetailsToRestore = true;
-              perAccount.set(r.accountId, c);
-            }
-            return {
-              ...detectorFacts(changes),
-              canBeRestored: {
-                ...(counts.contacts > 0 && { contacts: counts.contacts }),
-                ...(counts.accounts > 0 && { accounts: counts.accounts }),
-                byAccount: [...perAccount.values()],
-                anythingNotListed: "nothing to restore",
-              },
-            };
-          },
+          // Decision: say "accounts: 0" out loud. It was left out, next to a list of the
+          // accounts the contacts belong to, and half the time the AI counted those instead.
+          execute: async () => ({
+            ...detectorFacts(changes),
+            canBeRestored: { contacts: counts.contacts, accounts: counts.accounts },
+          }),
         }),
         getErasureRequests: tool({
           description: "How many people asked to be erased. They must stay erased.",
@@ -150,6 +138,12 @@ export async function explain(
     if (!correct) {
       // Counts only, so this says which number was wrong without naming anyone.
       console.warn("explanation replaced: its numbers don't match the data", JSON.stringify({ ai: proposal, data: counts }));
+      return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
+    }
+    // The AI sometimes stops after a sentence or two. The reader needs to know how much to restore.
+    const said: string[] = answer.explanation.match(/\d+/g) ?? [];
+    if ([counts.contacts, counts.accounts].some((n) => n > 0 && !said.includes(String(n)))) {
+      console.warn("explanation replaced: it doesn't say how much to restore");
       return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
     }
     // Right numbers can still come with a wrong sentence. When nobody asked to be erased,

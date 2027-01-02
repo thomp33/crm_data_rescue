@@ -20,7 +20,7 @@ const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 1, text: 1, reasoning: undefined },
 };
-const answers = (contacts: number, explanation = "An explanation from the AI.", stayErased = 1) =>
+const answers = (contacts: number, explanation = "Restore 1 contact and 1 account.", stayErased = 1) =>
   new MockLanguageModelV4({
     doStream: async () => ({
       stream: simulateReadableStream({
@@ -41,7 +41,7 @@ const answers = (contacts: number, explanation = "An explanation from the AI.", 
 test("shows the AI's explanation when its numbers match the data", async () => {
   const result = await explain(changes, () => {}, answers(1));
   assert.equal(result.by, "ai");
-  assert.equal(result.text, "An explanation from the AI.");
+  assert.equal(result.text, "Restore 1 contact and 1 account.");
 });
 
 test("replaces it when the numbers are wrong, or the AI is down", async () => {
@@ -54,10 +54,35 @@ test("replaces it when the numbers are wrong, or the AI is down", async () => {
 
 test("replaces it when it talks about erased people and nobody asked", async () => {
   const nobodyAsked = { ...changes, erasureRequests: [] };
-  const wrong = await explain(nobodyAsked, () => {}, answers(1, "15 contacts will also stay erased.", 0));
+  const wrong = await explain(nobodyAsked, () => {}, answers(1, "Restore 1 contact and 1 account. 15 contacts will also stay erased.", 0));
   assert.equal(wrong.by, "code");
   assert.doesNotMatch(wrong.text, /eras/i);
-  assert.equal((await explain(nobodyAsked, () => {}, answers(1, "Phones were cleared.", 0))).by, "ai");
+  assert.equal((await explain(nobodyAsked, () => {}, answers(1, "Phones were cleared. Restore 1 contact and 1 account.", 0))).by, "ai");
+});
+
+test("replaces it when it stops before saying how much to restore", async () => {
+  const cutShort = await explain(changes, () => {}, answers(1, "Nobody asked for this change."));
+  assert.equal(cutShort.by, "code");
+});
+
+test("the AI is told plainly that no accounts need restoring", async () => {
+  // Left out, it counted the accounts the contacts belong to, and its answer was refused.
+  const seen: string[] = [];
+  const model = new MockLanguageModelV4({
+    doStream: async ({ prompt }) => {
+      seen.push(JSON.stringify(prompt));
+      return {
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "tool-call", toolCallId: "1", toolName: "getChanges", input: "{}" },
+            { type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage },
+          ],
+        }),
+      };
+    },
+  });
+  await explain({ ...changes, erasureRequests: [], restorable: changes.restorable.slice(0, 1) }, () => {}, model);
+  assert.match(seen.at(-1) ?? "", /"canBeRestored":\{"contacts":1,"accounts":0\}/);
 });
 
 test("zeros are left out of the sentence, and real numbers are kept", () => {
