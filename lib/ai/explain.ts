@@ -65,6 +65,38 @@ export function plainExplanation(changes: Changes): string {
 export const tidy = (text: string) =>
   text.replace(/ and (?:restoring )?0 (?:accounts|contacts)\b/g, "").replace(/\b0 (?:accounts|contacts) and (?:restoring )?(?=\d)/g, "");
 
+// Decision: code writes the recommendation. In tests the AI once suggested "3 contacts
+// and 40 accounts" when it was the other way round. It explains; it doesn't count.
+export function whatToRestore(changes: Changes): string {
+  const { contacts, accounts, stayErased } = restoreCounts(changes);
+  const what = [contacts && plural(contacts, "contact"), accounts && plural(accounts, "account")].filter(Boolean).join(" and ");
+  return `You can restore ${what} to yesterday's values.${stayErased ? ` The ${stayErased} who asked will stay erased.` : ""}`;
+}
+
+// If the AI adds its own recommendation anyway, that sentence is dropped.
+export const whatHappened = (text: string) =>
+  tidy(text).split(/(?<=[.!?;])\s+/).filter((s) => !/\brestor|\b(stay|remain)s? erased/i.test(s)).join(" ").trim().replace(/;$/, ".");
+
+// What code can check in the AI's sentences. It can't catch everything, which is why
+// a person sees the counts beside them and approves.
+export function problemWith(story: string, changes: Changes): string | null {
+  const { contacts, accounts, stayErased } = restoreCounts(changes);
+  const numbers: string[] = story.match(/\d+/g) ?? [];
+  // "46 contacts, 6 of whom asked" is as good as "40 contacts": code adds the 40 itself.
+  const wiped = (object: string) => changes.summary.filter((c) => c.object === object && c.changeType === "wiped").map((c) => c.records);
+  const says = (n: number, object: string) => n === 0 || [n, ...wiped(object)].some((x) => numbers.includes(String(x)));
+  if (!says(contacts, "Contact") || !says(accounts, "Account")) return "it leaves out how much was damaged";
+  const known = (object: string, more: number[]) => new Set([...more, ...changes.summary.filter((c) => c.object === object).flatMap((c) => [c.records, c.recordsWithARequest])]);
+  const right = { contact: known("Contact", [contacts, stayErased, changes.contactsWithOpenDeals ?? 0]), account: known("Account", [accounts]) };
+  for (const [, n, object] of story.matchAll(/(\d+) (?:other )?(contact|account)s?\b/gi)) {
+    if (!right[object.toLowerCase() as "contact" | "account"].has(Number(n))) return "a number is wrong";
+  }
+  // The AI once said 15 contacts "will stay erased" on a night when nobody had asked.
+  if (stayErased === 0 && /\beras/i.test(story)) return "it mentions erasure when nobody asked";
+  if (/\b(UPSERT|SELECT|WHERE|SOQL)\b/.test(story)) return "it copies the query";
+  return null;
+}
+
 // Decision: the agent can look but not touch. It has two read-only tools and no
 // way to restore, so a wrong answer can mislead a person but never change data.
 export async function explain(
@@ -92,26 +124,14 @@ export async function explain(
       instructions: explainerPrompt,
       tools: {
         getChanges: tool({
-          description: "What the job was asked to do, the query it used, what it changed, and what can be restored for each account.",
+          description: "What the job was asked to do, the query it used, what it changed, and how many contacts and accounts can be restored.",
           inputSchema: z.object({}),
-          execute: async () => {
-            const perAccount = new Map<string, { contactsToRestore: number; accountDetailsToRestore: boolean }>();
-            for (const r of changes.restorable) {
-              const c = perAccount.get(r.accountId) ?? { contactsToRestore: 0, accountDetailsToRestore: false };
-              if (r.object === "Contact") c.contactsToRestore += 1;
-              else c.accountDetailsToRestore = true;
-              perAccount.set(r.accountId, c);
-            }
-            return {
-              ...detectorFacts(changes),
-              canBeRestored: {
-                ...(counts.contacts > 0 && { contacts: counts.contacts }),
-                ...(counts.accounts > 0 && { accounts: counts.accounts }),
-                byAccount: [...perAccount.values()],
-                anythingNotListed: "nothing to restore",
-              },
-            };
-          },
+          // Decision: say "accounts: 0" out loud. It was left out, next to a list of the
+          // accounts the contacts belong to, and half the time the AI counted those instead.
+          execute: async () => ({
+            ...detectorFacts(changes),
+            canBeRestored: { contacts: counts.contacts, accounts: counts.accounts },
+          }),
         }),
         getErasureRequests: tool({
           description: "How many people asked to be erased. They must stay erased.",
@@ -134,7 +154,7 @@ export async function explain(
       // Send a few words at a time, not every letter.
       if (text.length - shown.length > 24) {
         shown = text;
-        await onText(tidy(text));
+        await onText(whatHappened(text));
       }
     }
 
@@ -148,17 +168,18 @@ export async function explain(
     const costUsd = steps.reduce((sum, s) => sum + costOf(s.providerMetadata), 0);
     // Decision: the numbers are checked in code before anyone acts on them.
     if (!correct) {
-      console.error("explanation numbers don't match the data");
+      // Counts only, so this says which number was wrong without naming anyone.
+      console.warn("explanation replaced: its numbers don't match the data", JSON.stringify({ ai: proposal, data: counts }));
       return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
     }
-    // Right numbers can still come with a wrong sentence. When nobody asked to be erased,
-    // the AI once said that 15 contacts "will stay erased", so that wording is refused too.
-    if (counts.stayErased === 0 && /\beras/i.test(answer.explanation)) {
-      console.error("explanation mentions erasure when nobody asked");
+    const story = whatHappened(answer.explanation);
+    const problem = problemWith(story, changes);
+    if (problem) {
+      console.warn("explanation replaced:", problem);
       return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
     }
     return {
-      text: tidy(answer.explanation) + alsoGone,
+      text: `${story} ${whatToRestore(changes)}${alsoGone}`,
       correctedQuery: answer.correctedQuery,
       by: "ai",
       model: modelOf(steps.at(-1)?.providerMetadata, (await result.response).modelId),

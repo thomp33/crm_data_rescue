@@ -19,6 +19,19 @@ Explanations: the numbers are checked in code. Wording was good in 7 of 9 tries,
 
 The worst one, in run 4, had the right numbers and a false sentence: nobody had asked to be erased, and it said 15 contacts "will also stay erased". Code now refuses that wording and shows the plain text. Other false sentences could still get through, which is why a person sees the counts and approves.
 
+### 2 January 2027: the explanation on its own
+
+A warning on the live site showed the AI's explanation being refused twice in a row on the night nobody asked about. So we logged the numbers and tried it more.
+
+| Version | Tries | AI text used | What went wrong |
+| --- | --- | --- | --- |
+| As it was, that night only | 10 | 5 | 5 wrong counts: it proposed restoring 2 or 3 accounts when none were damaged |
+| Told plainly "accounts: 0" | 26 | 25 | No wrong counts, but some stopped before the recommendation |
+| Told to always recommend | 26 | 20 | One passed with the numbers swapped: "3 contacts and 40 accounts" |
+| Code writes the recommendation | 26 | 23 | Nothing wrong reached the reader. The other 3 showed the standard text |
+
+The cause was ours. We hid the zero, but listed the 3 accounts the contacts belong to, so it counted those.
+
 Fallback: with the main model broken, or its provider shut off, Google's model answered both times.
 
 ## What run 1 taught us

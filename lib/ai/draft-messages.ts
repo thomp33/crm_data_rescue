@@ -73,7 +73,11 @@ export async function draftMessages(facts: MessageFacts, model: LanguageModel | 
       providerOptions: { ...gatewayOptions(models.explainer.fallbacks, "messages"), openai: { reasoningEffort: "low" } },
       timeout: 30_000,
     });
-    if (!numbersAreRight(facts, result.output.administrator)) throw new Error("wrong numbers");
+    // Not an outage: the check did its job, so this is a warning in the logs, not an error.
+    if (!numbersAreRight(facts, result.output.administrator)) {
+      console.warn("administrator message replaced: a number is wrong");
+      return { ...plainMessages(facts), by: "code", model: "none", costUsd: costOf(result.providerMetadata) };
+    }
     return { salesReps: plainMessages(facts).salesReps, administrator: result.output.administrator, by: "ai", model: modelOf(result.providerMetadata, result.response.modelId), costUsd: costOf(result.providerMetadata) };
   } catch (error) {
     console.error("message drafts failed", error instanceof Error ? error.name : "unknown");
