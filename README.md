@@ -1,6 +1,6 @@
 # CRM Data Rescue
 
-A data job in Salesforce goes wrong and wipes the wrong customers. Today the business finds out days later and waits for IT to recover a backup. This demo spots it the same night, explains it in plain English, and lets a sales operations manager put it right in one click.
+A data job in Salesforce goes wrong and wipes the wrong customers. Today the business finds out days or weeks later and waits for IT to recover a backup. This demo spots it the same night, explains it in plain English, and lets a sales operations manager put it right in one click.
 
 **Live demo:** https://crm-data-rescue.vercel.app
 
@@ -64,7 +64,7 @@ You need Node.js 22 or later and a Postgres database.
 3. Copy `.env.example` to `.env.local` and fill it in.
 4. `npm install`, then `npm run dev`.
 
-`npm test` checks the code around the AI. `npm run evals` tests the AI itself on 12 kinds of night, with real calls. `cd aws && npm test` checks the data rules against a real Postgres.
+`npm test` checks the code around the AI. `npm run evals` tests the AI itself on 12 scenarios (8 data corruption types and 4 normal), with real calls. `cd aws && npm test` checks the data rules against a real Postgres.
 
 **See it in the data:** open the demo, then run the two read-only queries in `db/show` before and after a restore. They compare the last good copy, last night's copy and Salesforce.
 

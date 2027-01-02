@@ -1,8 +1,8 @@
 # Does the AI get it right?
 
-12 kinds of night in `cases.json`, each tried 5 times with real calls: `npm run evals`. It needs AI Gateway access. On the free credit, the pause between calls keeps it under the rate limit.
+12 scenarios in `cases.json` (8 data corruption types and 4 normal), each tried 5 times with real calls: `npm run evals`. It needs AI Gateway access. On the free credit, the pause between calls keeps it under the rate limit.
 
-A **miss** is bad data let through. A **false alarm** is a good night held for a person. Misses matter more.
+A **miss** is bad data let through. A **false alarm** is a normal change held for a person. Misses matter more.
 
 ## Results, 28 and 31 December 2026
 
@@ -41,5 +41,5 @@ The AI is good at "does this look odd?" and poor at noticing what is missing. It
 ## Read these results with care
 
 - The rules were written after seeing run 1, and runs 2 to 4 use the same cases. New kinds of mistake will do worse.
-- On these 12 cases, the code rules alone would also have given every right answer. The AI earns its place by explaining what happened, reading the job's instructions, and judging what no rule covers. That last part needs harder cases to prove.
+- On these 12 scenarios, the code rules alone would also have given every right answer. The AI earns its place by explaining what happened, reading the job's instructions, and judging what no rule covers. That last part needs harder cases to prove.
 - The nights are invented. The real test is to watch a customer's jobs without holding anything.
