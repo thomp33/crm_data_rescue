@@ -13,6 +13,7 @@ const changes = {
   restorable: ids("003", 20).map((id, i) => ({ object: "Contact", id, accountId: `001${i % 3}` })),
 } as unknown as Changes;
 const n = Number(process.argv[2] ?? 10);
+async function main() {
 let ai = 0;
 for (let i = 0; i < n; i++) {
   const e = await explain(changes, () => {});
@@ -21,3 +22,5 @@ for (let i = 0; i < n; i++) {
   await new Promise((r) => setTimeout(r, 4000));
 }
 console.log(`TRY TOTAL ${ai}/${n} by AI`);
+}
+void main();
