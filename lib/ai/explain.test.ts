@@ -63,6 +63,8 @@ test("replaces it when it talks about erased people and nobody asked", async () 
 test("replaces it when it stops before saying how much to restore", async () => {
   const cutShort = await explain(changes, () => {}, answers(1, "Nobody asked for this change."));
   assert.equal(cutShort.by, "code");
+  const noAdvice = await explain(changes, () => {}, answers(1, "It wiped 1 contact and 1 account."));
+  assert.equal(noAdvice.by, "code");
 });
 
 test("the AI is told plainly that no accounts need restoring", async () => {

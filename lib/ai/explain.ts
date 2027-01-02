@@ -142,7 +142,7 @@ export async function explain(
     }
     // The AI sometimes stops after a sentence or two. The reader needs to know how much to restore.
     const said: string[] = answer.explanation.match(/\d+/g) ?? [];
-    if ([counts.contacts, counts.accounts].some((n) => n > 0 && !said.includes(String(n)))) {
+    if (!/restor/i.test(answer.explanation) || [counts.contacts, counts.accounts].some((n) => n > 0 && !said.includes(String(n)))) {
       console.warn("explanation replaced: it doesn't say how much to restore");
       return { text: plainExplanation(changes) + alsoGone, correctedQuery: null, by: "code", model: "none", costUsd };
     }
